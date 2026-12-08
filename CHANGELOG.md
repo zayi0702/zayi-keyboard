@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.6 — 2026-12-08
+
+- Curved mode is now clearly curved. The arc is about
+  twice as deep and scales with screen width, portrait
+  and landscape.
+- Keys tilt along the curve, like the suggestion words
+  in the arc bowl above them.
+- Layout stays compact: 3 letter rows + 1 bottom row,
+  suggestions in the empty arc space.
+
 ## 1.1.5 — 2026-12-08
 
 - Suggestion words now sit in the empty space above the

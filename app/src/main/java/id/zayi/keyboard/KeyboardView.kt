@@ -18,7 +18,8 @@ import id.zayi.keyboard.data.NUMBER_ROW
 import id.zayi.keyboard.data.SYMBOL_ROWS
 import id.zayi.keyboard.data.SYMBOL2_ROWS
 import id.zayi.keyboard.data.EMOJI_ROWS
-import id.zayi.keyboard.data.arcOffset
+import id.zayi.keyboard.data.arcOffsetDp
+import id.zayi.keyboard.data.keyAngleDeg
 import id.zayi.keyboard.data.boardSpan
 import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.splitHalf
@@ -277,12 +278,24 @@ class KeyboardView(context: Context) : View(context) {
                         yBase + shear + keyH - gap,
                     )
                 } else {
-                    val arc = arcOffset(mode, cx) * keyH
+                    // Curved/one-hand: dip scales with board
+                    // width and keys rotate to the arc
+                    // tangent (v1.1.6, Zen Realme photo).
+                    val arc = arcOffsetDp(mode, cx,
+                        boardW / density,
+                        KEY_H_DP * keyScale) * density
+                    angle = keyAngleDeg(mode, cx,
+                        boardW / density,
+                        KEY_H_DP * keyScale)
+                    // Extra vertical inset in arc modes so
+                    // rotated diagonal neighbours never touch.
+                    val vGap = if (angle != 0f) gap + 2f * density
+                        else gap
                     rect = RectF(
                         boardL + boardW * x0f + gap,
-                        yBase + arc + gap,
+                        yBase + arc + vGap,
                         boardL + boardW * x1f - gap,
-                        yBase + arc + keyH - gap,
+                        yBase + arc + keyH - vGap,
                     )
                 }
                 val alt = if (label.length == 1) {

@@ -45,22 +45,50 @@ val LONG_PRESS: Map<Char, String> = mapOf(
 )
 
 /**
- * Vertical arc offset (fraction of key height) for a key at
- * horizontal fraction x (0..1) in curved/split modes. Centre
- * keys sit lower, thumb-side keys rise: rows bend to thumbs.
+ * Arc dip (dp): how far centre keys sit below edge keys.
+ * v1.1.6 (Zen Realme photo: "curved not curved"): the old
+ * dip was 0.40 x key height = 19.2dp at any width, with
+ * unrotated keys, and read as straight rows on device,
+ * worst in landscape. Dip now scales with board width,
+ * capped sane: curved 39.6dp at 360dp wide, 48dp cap at
+ * 800dp (landscape/tablet); one-hand 30.9dp on its 281dp
+ * span at 360dp screen, 40dp cap.
  */
-/** Max upward arc, as a fraction of key height. */
-fun arcAmplitude(mode: KbMode): Float = when (mode) {
-    KbMode.CURVED -> 0.40f
-    KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> 0.22f
+fun arcDipDp(mode: KbMode, widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float = when (mode) {
+    KbMode.CURVED -> (widthDp * 0.11f).coerceIn(36f, 48f)
+    KbMode.ONE_LEFT, KbMode.ONE_RIGHT ->
+        (widthDp * 0.11f).coerceIn(28f, 40f)
     else -> 0f
 }
 
-fun arcOffset(mode: KbMode, x: Float): Float {
-    val amp = arcAmplitude(mode)
+/** Vertical arc offset (dp, negative = up) for a key at
+ * horizontal fraction x (0..1). Centre keys sit lower,
+ * thumb-side keys rise: rows bend to thumbs. */
+fun arcOffsetDp(mode: KbMode, x: Float, widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float {
+    val amp = arcDipDp(mode, widthDp, keyHeightDp)
     if (amp == 0f) return 0f
     val d = abs(x - 0.5f) * 2f
     return -(d * d) * amp
+}
+
+/**
+ * Key rotation (degrees) following the arc tangent, damped
+ * to 55% and capped at 11 degrees so labels stay readable
+ * and rotated corners do not hit neighbours. Left keys
+ * tilt down-right (+), centre flat, right keys up-right.
+ * v1.1.6: curved keys were unrotated, half the reason the
+ * arc read as straight on the Realme.
+ */
+fun keyAngleDeg(mode: KbMode, x: Float, widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float {
+    val amp = arcDipDp(mode, widthDp, keyHeightDp)
+    if (amp == 0f || widthDp <= 0f) return 0f
+    val slope = -4f * amp * (2f * x - 1f) / widthDp
+    val tangent = Math.toDegrees(atan(slope.toDouble()))
+        .toFloat()
+    return (tangent * 0.55f).coerceIn(-11f, 11f)
 }
 
 /**
@@ -70,8 +98,9 @@ fun arcOffset(mode: KbMode, x: Float): Float {
  * feedback), inset from the rising edge keys, so total
  * keyboard height drops while overlap stays zero.
  */
-fun arcHeadroomDp(mode: KbMode, keyHeightDp: Float): Float =
-    arcAmplitude(mode) * keyHeightDp
+fun arcHeadroomDp(mode: KbMode, widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float =
+    arcDipDp(mode, widthDp, keyHeightDp)
 
 /** Extra bottom space (dp) split shear + rotation needs. */
 fun splitBottomPadDp(widthDp: Float, v: SplitVariant): Float {
@@ -167,14 +196,14 @@ data class ChipRect(
  * and right edges above them, centre top left empty.
  * Split: chips dip toward the empty centre gap. One-hand:
  * same inside the compact span. Normal/Docked: flat.
- * Pre-key height curved 112dp at 360dp width (was 162dp
+ * Pre-key height curved 127.7dp at 360dp width (was 162dp
  * with reserved band + headroom): about 50dp shorter.
  */
 fun toolbarArcDipDp(mode: KbMode, variant: SplitVariant,
     x: Float, widthDp: Float,
     keyHeightDp: Float = KEY_H_DP): Float = when (mode) {
     KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
-        val amp = arcAmplitude(mode) * keyHeightDp
+        val amp = arcDipDp(mode, widthDp, keyHeightDp)
         val d = abs(x - 0.5f) * 2f
         (1f - d * d) * amp
     }
@@ -195,7 +224,7 @@ fun toolbarMaxDipDp(mode: KbMode, variant: SplitVariant,
     widthDp: Float,
     keyHeightDp: Float = KEY_H_DP): Float = when (mode) {
     KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT ->
-        arcAmplitude(mode) * keyHeightDp
+        arcDipDp(mode, widthDp, keyHeightDp)
     KbMode.SPLIT -> widthDp * splitHalf(variant) *
         tan(Math.toRadians(variant.angleDeg.toDouble()))
             .toFloat()
@@ -208,7 +237,7 @@ fun toolbarAngleDeg(mode: KbMode, variant: SplitVariant,
     keyHeightDp: Float = KEY_H_DP): Float = when (mode) {
     KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
         // dip(x) = A(1-(2x-1)^2); slope dy/dx in dp/dp.
-        val amp = arcAmplitude(mode) * keyHeightDp
+        val amp = arcDipDp(mode, widthDp, keyHeightDp)
         val slope = -4f * amp * (2f * x - 1f) / widthDp
         Math.toDegrees(atan(slope.toDouble())).toFloat()
     }
@@ -243,7 +272,7 @@ fun toolbarHeightDp(mode: KbMode, variant: SplitVariant,
     widthDp: Float,
     keyHeightDp: Float = KEY_H_DP): Float =
     preKeyHeightDp(mode, variant, widthDp, keyHeightDp) -
-        arcHeadroomDp(mode, keyHeightDp)
+        arcHeadroomDp(mode, widthDp, keyHeightDp)
 
 /** Back-compat: centre dip at unit width. */
 fun toolbarDipDp(mode: KbMode, x: Float): Float =
@@ -281,7 +310,7 @@ fun toolbarChips(
     // Suggestions in the arc bowl. Display order puts the
     // best candidate (index 0) in the centre chip.
     val inset = if (maxDip == 0f) pad
-        else maxOf(24f, widthDp * 0.09f)
+        else maxOf(36f, widthDp * 0.13f) // clear rising edge keys (v1.1.6)
     val order = listOf(1, 0, 2)
     val sugW = (widthDp - inset * 2 - sep * 2) / 3f
     for (slot in 0 until 3) {

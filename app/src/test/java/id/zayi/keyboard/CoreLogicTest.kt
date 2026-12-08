@@ -3,7 +3,9 @@ package id.zayi.keyboard
 import id.zayi.keyboard.data.KbLang
 import id.zayi.keyboard.data.KbMode
 import id.zayi.keyboard.data.LearnedDictionary
-import id.zayi.keyboard.data.arcOffset
+import id.zayi.keyboard.data.arcOffsetDp
+import id.zayi.keyboard.data.arcDipDp
+import id.zayi.keyboard.data.keyAngleDeg
 import id.zayi.keyboard.data.boardSpan
 import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.centreGap
@@ -16,7 +18,6 @@ import id.zayi.keyboard.data.preKeyHeightDp
 import id.zayi.keyboard.data.ChipRect
 import id.zayi.keyboard.data.toolbarArcDipDp
 import id.zayi.keyboard.data.toolbarAngleDeg
-import id.zayi.keyboard.data.arcAmplitude
 import id.zayi.keyboard.data.ToolbarKind
 import id.zayi.keyboard.data.toolbarChips
 import id.zayi.keyboard.data.toolbarDipDp
@@ -30,13 +31,31 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class CoreLogicTest {
     @Test fun curvedArcBendsToThumbs() {
-        assertEquals(0f, arcOffset(KbMode.CURVED, 0.5f), 0.001f)
-        assertTrue(arcOffset(KbMode.CURVED, 0f) < -0.35f)
-        assertTrue(arcOffset(KbMode.CURVED, 1f) < -0.35f)
-        assertEquals(0f, arcOffset(KbMode.NORMAL, 0f), 0.001f)
+        // v1.1.6 Zen Realme photo: dip scales with width,
+        // clearly visible portrait and landscape, capped.
+        assertEquals(39.6f, arcDipDp(KbMode.CURVED, 360f), 0.01f)
+        assertEquals(48f, arcDipDp(KbMode.CURVED, 800f), 0.01f)
+        assertEquals(30.9f,
+            arcDipDp(KbMode.ONE_RIGHT, 360f * 0.78f), 0.1f)
+        assertEquals(0f, arcOffsetDp(KbMode.CURVED, 0.5f, 360f),
+            0.001f)
+        assertTrue(arcOffsetDp(KbMode.CURVED, 0f, 360f) < -39f)
+        assertTrue(arcOffsetDp(KbMode.CURVED, 1f, 800f) < -47f)
+        assertEquals(0f, arcOffsetDp(KbMode.NORMAL, 0f, 360f),
+            0.001f)
+        // Keys rotate to the arc tangent, damped + capped.
+        assertTrue(keyAngleDeg(KbMode.CURVED, 0.05f, 360f) > 8f)
+        assertEquals(0f, keyAngleDeg(KbMode.CURVED, 0.5f, 360f),
+            0.001f)
+        assertTrue(keyAngleDeg(KbMode.CURVED, 0.95f, 360f) < -8f)
+        assertTrue(keyAngleDeg(KbMode.CURVED, 0.05f, 800f) > 4f)
+        assertTrue(abs(keyAngleDeg(KbMode.CURVED, 0f, 360f)) <= 11f)
+        assertEquals(0f, keyAngleDeg(KbMode.NORMAL, 0.05f, 360f),
+            0.001f)
     }
 
     @Test fun splitGapAndOneHandSpan() {
@@ -136,13 +155,14 @@ class CoreLogicTest {
         // split variant: chips disjoint, inside pre-key
         // height, and exact rotated overlap vs top-row keys
         // (number row + numpad pad) is zero.
+        for (screenW in listOf(360f, 800f)) {
         for (mode in KbMode.entries) {
             for (variant in SplitVariant.entries) {
                 val spanW = if (mode == KbMode.ONE_LEFT ||
-                    mode == KbMode.ONE_RIGHT) 360f * 0.78f
-                    else 360f
+                    mode == KbMode.ONE_RIGHT) screenW * 0.78f
+                    else screenW
                 val leftDp = if (mode == KbMode.ONE_RIGHT)
-                    360f * 0.22f else 0f
+                    screenW * 0.22f else 0f
                 val chips = toolbarChips(spanW, mode, variant,
                     "EN+ID", listOf("curved", "curve", "curves"),
                     leftDp = leftDp)
@@ -187,12 +207,18 @@ class CoreLogicTest {
                                 variant.angleDeg
                                 else -variant.angleDeg)
                     } else {
-                        val arc = arcOffset(mode, cx) * KEY_H_DP
+                        val arc = arcOffsetDp(mode, cx, spanW)
                         keys += ChipRect(ToolbarKind.MODE, "k",
                             leftDp + spanW * x0f + gap,
-                            preKey + arc + gap,
+                            preKey + arc + gap +
+                                if (mode == KbMode.NORMAL) 0f
+                                else 2f,
                             leftDp + spanW * x1f - gap,
-                            preKey + arc + KEY_H_DP - gap)
+                            preKey + arc + KEY_H_DP - gap -
+                                if (mode == KbMode.NORMAL) 0f
+                                else 2f,
+                            angleDeg = keyAngleDeg(mode, cx,
+                                spanW))
                     }
                 }
                 if (mode == KbMode.SPLIT &&
@@ -218,6 +244,7 @@ class CoreLogicTest {
                 }
             }
         }
+        }
     }
 
     @Test fun compactLayoutNoNumberRowDefault() {
@@ -227,13 +254,13 @@ class CoreLogicTest {
     }
 
     @Test fun suggestionsInArcBowlHeightSaved() {
-        // Curved pre-key height drops from 162dp (reserved
-        // band + headroom) to about 112dp: suggestions use
-        // the empty bowl instead of reserving it.
+        // Curved pre-key height: 98 + 0.75 x 39.6 dip =
+        // 127.7dp (v1.1.6 stronger arc; was 112.4dp with
+        // the weak 19.2dp dip, 162dp before the bowl).
         val curved = preKeyHeightDp(KbMode.CURVED,
             SplitVariant.THUMB, 360f)
-        assertEquals(112.4f, curved, 0.1f)
-        assertTrue(curved < 162f - 40f)
+        assertEquals(127.7f, curved, 0.1f)
+        assertTrue(curved < 162f - 30f)
         assertEquals(98f, preKeyHeightDp(KbMode.NORMAL,
             SplitVariant.THUMB, 360f), 0.1f)
         // Centre suggestion dips into the bowl: its bottom
@@ -262,8 +289,8 @@ class CoreLogicTest {
     @Test fun toolbarCurvesLikeKeyboard() {
         // v1.1.3: toolbar dip amplitude EQUALS key arc
         // amplitude, chips rotate to arc tangent.
-        val amp = arcAmplitude(KbMode.CURVED) * KEY_H_DP
-        assertEquals(19.2f, amp, 0.01f)
+        val amp = arcDipDp(KbMode.CURVED, 360f)
+        assertEquals(39.6f, amp, 0.01f)
         assertEquals(amp, toolbarArcDipDp(KbMode.CURVED,
             SplitVariant.THUMB, 0.5f, 360f), 0.01f)
         assertEquals(0f, toolbarArcDipDp(KbMode.CURVED,
@@ -298,7 +325,7 @@ class CoreLogicTest {
         assertTrue(sug[0].angleDeg > 5f)
         assertEquals(0f, sug[1].angleDeg, 0.5f)
         assertTrue(sug[2].angleDeg < -5f)
-        // Centre suggestion sits ~19dp lower than edges.
+        // Centre suggestion sits well below side chips.
         assertTrue(sug[1].top - sug[0].top > 3f)
     }
 
@@ -314,10 +341,10 @@ class CoreLogicTest {
                 assertTrue(chip.height >= 47.9f)
                 assertEquals(SUGGESTION_CHIP_H_DP, chip.height,
                     0.001f)
-                // Wide chips: >100dp flat, >70dp in arc
+                // Wide chips: >100dp flat, >60dp in arc
                 // bowl (inset from rising edge keys).
                 assertTrue("$mode w=${chip.width}",
-                    chip.width > 70f)
+                    chip.width > 60f)
             }
             // Clear separators between chips.
             val sorted = sug.sortedBy { it.left }
