@@ -8,6 +8,17 @@ import id.zayi.keyboard.data.boardSpan
 import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.centreGap
 import id.zayi.keyboard.data.splitHalf
+import id.zayi.keyboard.data.KEY_H_DP
+import id.zayi.keyboard.data.SUGGESTION_CHIP_H_DP
+import id.zayi.keyboard.data.TOOLBAR_H_DP
+import id.zayi.keyboard.data.ToolbarKind
+import id.zayi.keyboard.data.arcHeadroomDp
+import id.zayi.keyboard.data.toolbarChips
+import id.zayi.keyboard.data.toolbarDipDp
+import id.zayi.keyboard.data.MirrorManifest
+import id.zayi.keyboard.data.mirrorUpdateInfo
+import id.zayi.keyboard.data.updateButtonLabel
+import id.zayi.keyboard.data.updateCheckDue
 import id.zayi.keyboard.data.editDistance
 import id.zayi.keyboard.data.lastWords
 import org.junit.Assert.assertEquals
@@ -18,8 +29,8 @@ import org.junit.Test
 class CoreLogicTest {
     @Test fun curvedArcBendsToThumbs() {
         assertEquals(0f, arcOffset(KbMode.CURVED, 0.5f), 0.001f)
-        assertTrue(arcOffset(KbMode.CURVED, 0f) < -0.4f)
-        assertTrue(arcOffset(KbMode.CURVED, 1f) < -0.4f)
+        assertTrue(arcOffset(KbMode.CURVED, 0f) < -0.35f)
+        assertTrue(arcOffset(KbMode.CURVED, 1f) < -0.35f)
         assertEquals(0f, arcOffset(KbMode.NORMAL, 0f), 0.001f)
     }
 
@@ -112,5 +123,106 @@ class CoreLogicTest {
         assertTrue(dict.glideCandidates("helllo").contains("hello") ||
             dict.glideCandidates("helllo").isNotEmpty())
         assertTrue(dict.glideCandidates("ab").isEmpty())
+    }
+
+    @Test fun toolbarNeverOverlapsKeysOrChips() {
+        // v1.1.2: curved edge keys used to rise into the
+        // toolbar and hide suggestions. For every mode and
+        // split variant: chips are disjoint, inside the
+        // reserved band, and the highest top-row key point
+        // stays below the toolbar.
+        for (mode in KbMode.entries) {
+            for (variant in SplitVariant.entries) {
+                val chips = toolbarChips(360f, mode, variant,
+                    "EN+ID", listOf("curved", "curve", "curves"))
+                for (a in chips) {
+                    assertTrue(a.left >= 0f && a.right <= 360f)
+                    assertTrue(a.top >= 0f &&
+                        a.bottom <= TOOLBAR_H_DP)
+                    for (b in chips) {
+                        if (a !== b) assertTrue(
+                            "$mode $variant ${a.kind}/${b.kind}",
+                            !a.overlaps(b))
+                    }
+                }
+                val keyTop = TOOLBAR_H_DP +
+                    arcHeadroomDp(mode, KEY_H_DP) +
+                    arcOffset(mode, 0f) * KEY_H_DP
+                assertTrue("$mode keyTop=$keyTop",
+                    keyTop >= TOOLBAR_H_DP)
+                // Toolbar curves too: centre dip > edge dip
+                // in curved modes, flat elsewhere.
+                if (mode == KbMode.CURVED) {
+                    assertTrue(toolbarDipDp(mode, 0.5f) >
+                        toolbarDipDp(mode, 0f))
+                }
+            }
+        }
+    }
+
+    @Test fun suggestionTapTargetsLargeCentreBest() {
+        for (mode in KbMode.entries) {
+            val chips = toolbarChips(360f, mode,
+                SplitVariant.THUMB, "EN+ID",
+                listOf("curved", "curve", "curves"))
+            val sug = chips.filter {
+                it.kind == ToolbarKind.SUGGESTION }
+            assertEquals(3, sug.size)
+            for (chip in sug) {
+                assertTrue(chip.height >= 48f)
+                assertEquals(SUGGESTION_CHIP_H_DP, chip.height,
+                    0.001f)
+                // Wide chips: >100dp at 360dp width.
+                assertTrue("$mode w=${chip.width}",
+                    chip.width > 100f)
+            }
+            // Clear separators between chips.
+            val sorted = sug.sortedBy { it.left }
+            assertTrue(sorted[1].left - sorted[0].right >= 6f)
+            assertTrue(sorted[2].left - sorted[1].right >= 6f)
+            // Centre chip = best candidate, highlighted.
+            assertEquals(0, sorted[1].index)
+            assertEquals("curved", sorted[1].label)
+            assertTrue(sorted[1].highlighted)
+            assertTrue(!sorted[0].highlighted &&
+                !sorted[2].highlighted)
+            // Mode/language chips are in row 2, below every
+            // suggestion chip: they cannot cover suggestions.
+            val sugBottom = sug.maxOf { it.bottom }
+            for (chip in chips.filter {
+                it.kind == ToolbarKind.MODE ||
+                    it.kind == ToolbarKind.LANG }) {
+                assertTrue(chip.top >= sugBottom)
+            }
+        }
+    }
+
+    @Test fun mirrorUpdateInfoReaderParity() {
+        val manifest = MirrorManifest(
+            version = "1.1.2", notes = "## 1.1.2\n\n- Fix",
+            sha256 = "A".repeat(64), size = 123L,
+            apk_file = "zayi-keyboard-1.1.2.apk",
+            github_url = "https://github.com/x/y.apk")
+        val info = mirrorUpdateInfo(
+            manifest, "https://keyboard.zayi.my.id/", "1.1.1")
+        assertEquals("1.1.2", info?.version)
+        assertEquals(
+            "https://keyboard.zayi.my.id/api/app-update/download",
+            info?.apkUrl)
+        assertEquals("https://github.com/x/y.apk",
+            info?.fallbackUrl)
+        assertEquals("a".repeat(64), info?.sha256)
+        // Current or older mirror version: no update offered.
+        assertNull(mirrorUpdateInfo(manifest,
+            "https://keyboard.zayi.my.id", "1.1.2"))
+        // Download/Install states + quiet-check due rule.
+        assertEquals("Download update 1.1.2",
+            updateButtonLabel("1.1.2", false, false))
+        assertEquals("Install update 1.1.2",
+            updateButtonLabel("1.1.2", false, false, "1.1.2"))
+        assertTrue(updateCheckDue(0L, 1000L))
+        assertTrue(!updateCheckDue(1000L, 2000L))
+        assertTrue(updateCheckDue(1000L,
+            1000L + 6L * 60 * 60 * 1000))
     }
 }

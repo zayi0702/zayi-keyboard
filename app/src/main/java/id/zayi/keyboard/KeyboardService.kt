@@ -212,6 +212,14 @@ class KeyboardService : InputMethodService() {
                     .coerceIn(vars.indices)]
                 store.mode = KbMode.SPLIT
             }
+            KeyAction.CycleSplitVariant -> {
+                val vars =
+                    id.zayi.keyboard.data.SplitVariant.entries
+                store.splitVariant = vars[
+                    (vars.indexOf(store.splitVariant) + 1) %
+                        vars.size]
+                store.mode = KbMode.SPLIT
+            }
             KeyAction.CycleLanguage -> {
                 val langs = id.zayi.keyboard.data.KbLang.entries
                 store.language = langs[

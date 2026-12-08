@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.2 — 2026-12-08
+
+- Fix toolbar overlap: curved top-row keys no longer rise
+  into the toolbar. Suggestions are fully visible.
+- Toolbar curves too: chips follow the same gentle arc,
+  inside their own reserved space.
+- Suggestions easy to pick: three wide chips, 48dp tall,
+  clear separators, best word in the centre highlighted.
+- Mode and language chips moved below suggestions. They
+  can never cover a suggestion word.
+- Split style chip: tap Thumb / Docked / Numpad to cycle.
+- Updates like Zayi Reader: own-server mirror first, GitHub
+  fallback, quiet check at launch and every six hours, red
+  dot, download percent, interrupted downloads resume,
+  downloaded update kept for Install, SHA checked.
+- Sync feedback fixed: progress, success, and error now show
+  under the Sync button, not at the top of the page.
+
 ## 1.1.1 — 2026-12-08
 
 - True split keyboard: two independent halves at the screen

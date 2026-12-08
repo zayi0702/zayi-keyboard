@@ -42,19 +42,146 @@ val LONG_PRESS: Map<Char, String> = mapOf(
  * horizontal fraction x (0..1) in curved/split modes. Centre
  * keys sit lower, thumb-side keys rise: rows bend to thumbs.
  */
-fun arcOffset(mode: KbMode, x: Float): Float = when (mode) {
-    KbMode.CURVED -> {
-        val d = abs(x - 0.5f) * 2f
-        -(d * d) * 0.55f
-    }
-    // Split uses per-half shear + key rotation in the view.
-    KbMode.SPLIT -> 0f
-    // One-hand keeps a gentle curve, compact like FLKB.
-    KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
-        val d = abs(x - 0.5f) * 2f
-        -(d * d) * 0.30f
-    }
+/** Max upward arc, as a fraction of key height. */
+fun arcAmplitude(mode: KbMode): Float = when (mode) {
+    KbMode.CURVED -> 0.40f
+    KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> 0.22f
     else -> 0f
+}
+
+fun arcOffset(mode: KbMode, x: Float): Float {
+    val amp = arcAmplitude(mode)
+    if (amp == 0f) return 0f
+    val d = abs(x - 0.5f) * 2f
+    return -(d * d) * amp
+}
+
+/**
+ * Reserved space (dp) between the toolbar and the first key
+ * row. Edge keys arc UP by arcAmplitude * key height, so the
+ * key area starts this far below the toolbar: the top row can
+ * never overlap the toolbar in any mode (v1.1.2 fix; before,
+ * curved edge keys rose into the toolbar and hid suggestions).
+ */
+fun arcHeadroomDp(mode: KbMode, keyHeightDp: Float): Float =
+    arcAmplitude(mode) * keyHeightDp
+
+/** Extra bottom space (dp) split shear + rotation needs. */
+fun splitBottomPadDp(widthDp: Float, v: SplitVariant): Float {
+    val shear = widthDp * splitHalf(v) *
+        kotlin.math.tan(Math.toRadians(v.angleDeg.toDouble()))
+            .toFloat()
+    return shear + 6f
+}
+
+// ---------- toolbar geometry (dp, pure, unit-tested) ----------
+
+/** Suggestion chips are full-width, min 48dp tall (tap target). */
+const val SUGGESTION_CHIP_H_DP = 48f
+const val CONTROL_CHIP_H_DP = 36f
+/** Reserved toolbar band: suggestion row + control row. */
+const val TOOLBAR_H_DP = 102f
+const val KEY_H_DP = 48f
+
+enum class ToolbarKind {
+    SUGGESTION, MODE, LANG, VARIANT,
+    CLIPBOARD, VOICE, SETTINGS, HIDE,
+}
+
+data class ChipRect(
+    val kind: ToolbarKind,
+    val label: String,
+    val left: Float, val top: Float,
+    val right: Float, val bottom: Float,
+    /** Original suggestion index for SUGGESTION chips. */
+    val index: Int = -1,
+    /** Centre suggestion (best candidate) is highlighted. */
+    val highlighted: Boolean = false,
+) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+    fun overlaps(o: ChipRect): Boolean =
+        left < o.right && o.left < right &&
+            top < o.bottom && o.top < bottom
+}
+
+/**
+ * Toolbar chips follow the same gentle arc as the keys:
+ * centre chips sit a few dp lower, edge chips rise. The dip
+ * stays inside the reserved toolbar band, so chips never
+ * touch the key rows below.
+ */
+fun toolbarDipDp(mode: KbMode, x: Float): Float {
+    val maxDip = when (mode) {
+        KbMode.CURVED -> 4f
+        KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> 3f
+        else -> 0f
+    }
+    val d = abs(x - 0.5f) * 2f
+    return (1f - d * d) * maxDip
+}
+
+/**
+ * Two reserved rows, zero overlap with keys:
+ * row 1 = three wide suggestion chips (best candidate in the
+ * centre, highlighted, clear 6dp separators);
+ * row 2 = mode / split-style / language / icon controls.
+ * Mode and language chips can never cover suggestions.
+ */
+fun toolbarChips(
+    widthDp: Float,
+    mode: KbMode,
+    variant: SplitVariant,
+    langLabel: String,
+    suggestions: List<String>,
+): List<ChipRect> {
+    val pad = 6f
+    val sep = 6f
+    val out = mutableListOf<ChipRect>()
+    // Row 1: suggestions. Display order puts the best
+    // candidate (index 0) in the centre chip.
+    val order = listOf(1, 0, 2)
+    val sugW = (widthDp - pad * 2 - sep * 2) / 3f
+    for (slot in 0 until 3) {
+        val idx = order[slot]
+        val left = pad + slot * (sugW + sep)
+        val cx = (left + sugW / 2f) / widthDp
+        val top = 4f + toolbarDipDp(mode, cx)
+        out += ChipRect(
+            ToolbarKind.SUGGESTION,
+            suggestions.getOrNull(idx).orEmpty(),
+            left, top, left + sugW, top + SUGGESTION_CHIP_H_DP,
+            index = idx,
+            highlighted = slot == 1 &&
+                suggestions.getOrNull(idx).orEmpty().isNotEmpty(),
+        )
+    }
+    // Row 2: controls, widths by weight.
+    data class Seg(val kind: ToolbarKind, val label: String,
+        val weight: Float)
+    val segs = mutableListOf(
+        Seg(ToolbarKind.MODE, mode.label, 2.2f),
+    )
+    if (mode == KbMode.SPLIT) {
+        segs += Seg(ToolbarKind.VARIANT, variant.short + " ▸", 1.8f)
+    }
+    segs += Seg(ToolbarKind.LANG, langLabel, 1.4f)
+    segs += Seg(ToolbarKind.CLIPBOARD, "📋", 1f)
+    segs += Seg(ToolbarKind.VOICE, "🎤", 1f)
+    segs += Seg(ToolbarKind.SETTINGS, "⚙", 1f)
+    segs += Seg(ToolbarKind.HIDE, "⌄", 1f)
+    val avail = widthDp - pad * 2 - sep * (segs.size - 1)
+    val unit = avail / segs.sumOf { it.weight.toDouble() }.toFloat()
+    var x = pad
+    for (seg in segs) {
+        val w = unit * seg.weight
+        val cx = (x + w / 2f) / widthDp
+        val top = 60f + toolbarDipDp(mode, cx)
+        out += ChipRect(seg.kind, seg.label, x, top, x + w,
+            top + CONTROL_CHIP_H_DP)
+        x += w + sep
+    }
+    return out
 }
 
 /** Board horizontal span as fractions of screen width. */

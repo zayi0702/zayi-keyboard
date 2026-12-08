@@ -233,9 +233,43 @@ data class UpdateInfo(
 )
 
 
+@Serializable
+data class MirrorManifest(
+    val version: String = "",
+    val notes: String = "",
+    val sha256: String? = null,
+    val size: Long = 0,
+    val apk_file: String = "",
+    val github_url: String? = null,
+)
+
+/** Own-server update mirror (Reader parity, v1.1.2). */
+const val UPDATE_MIRROR_BASE = "https://keyboard.zayi.my.id"
+
+/** Update info from the own-server mirror manifest, or null. */
+fun mirrorUpdateInfo(
+    manifest: MirrorManifest,
+    serverBase: String,
+    currentVersion: String,
+): UpdateInfo? {
+    val latest = manifest.version.trim().removePrefix("v")
+    if (latest.isBlank() || !isNewerVersion(latest, currentVersion)) {
+        return null
+    }
+    val base = serverBase.trim().trimEnd('/')
+    return UpdateInfo(
+        latest,
+        plainReleaseNotes(manifest.notes),
+        "$base/api/app-update/download",
+        manifest.size,
+        manifest.sha256?.trim()?.lowercase()
+            ?.takeIf { it.matches(Regex("[0-9a-f]{64}")) },
+        manifest.github_url?.takeIf { it.isNotBlank() },
+    )
+}
+
 /**
- * Update check against GitHub Releases only. No own-server
- * mirror for the launcher.
+ * Update check: own-server mirror first, GitHub fallback.
  * The repo is fixed in the app. No token: the repo is public and
  * the APK holds no secrets. The downloaded APK is size-checked, and its
  * SHA-256 is checked against GitHub's asset record when present, else
@@ -258,11 +292,24 @@ class UpdateChecker(private val context: Context) {
      * no API limit. Only when both fail does the viewer see a
      * plain reason, taken from the first failure.
      */
-    suspend fun check(repo: String): UpdateInfo? =
-        withContext(Dispatchers.IO) {
+    suspend fun check(
+        repo: String,
+        serverBase: String = UPDATE_MIRROR_BASE,
+    ): UpdateInfo? = withContext(Dispatchers.IO) {
         val clean = repo.trim().trim('/')
         require(clean.count { it == '/' } == 1) {
             "Could not check for updates. Try again later."
+        }
+        // Own server first: no GitHub limit can block it. When
+        // the mirror answers and says current, a GitHub failure
+        // after that is not an error for the viewer.
+        var mirrorAnswered = false
+        try {
+            val mirror = checkViaMirror(serverBase)
+            mirrorAnswered = true
+            if (mirror != null) return@withContext mirror
+        } catch (e: UpdateCheckException) {
+            // Mirror down: GitHub paths below still answer.
         }
         var firstFailure: UpdateCheckException? = null
         repeat(2) { attempt ->
@@ -272,12 +319,37 @@ class UpdateChecker(private val context: Context) {
                 if (firstFailure == null) firstFailure = e
                 // Rate limit will not clear in a second; go to feed.
                 if (e.message == UPDATE_RATE_LIMITED_MESSAGE) {
-                    return@withContext checkViaAtom(clean, e)
+                    return@withContext try {
+                        checkViaAtom(clean, e)
+                    } catch (atomFailure: UpdateCheckException) {
+                        if (mirrorAnswered) null else throw atomFailure
+                    }
                 }
                 if (attempt == 0) delay(1200)
             }
         }
-        checkViaAtom(clean, firstFailure)
+        try {
+            checkViaAtom(clean, firstFailure)
+        } catch (e: UpdateCheckException) {
+            if (mirrorAnswered) null else throw e
+        }
+    }
+
+    private fun checkViaMirror(serverBase: String): UpdateInfo? {
+        val base = serverBase.trim().trimEnd('/')
+        if (base.isBlank()) {
+            throw UpdateCheckException(UPDATE_NO_CONNECTION_MESSAGE)
+        }
+        val body = get("$base/api/app-update", "application/json")
+        val manifest = try {
+            json.decodeFromString<MirrorManifest>(body)
+        } catch (e: Exception) {
+            throw UpdateCheckException(UPDATE_SERVER_MESSAGE)
+        }
+        if (manifest.version.isBlank()) {
+            throw UpdateCheckException(UPDATE_SERVER_MESSAGE)
+        }
+        return mirrorUpdateInfo(manifest, base, BuildConfig.VERSION_NAME)
     }
 
     private fun get(url: String, accept: String): String {
@@ -429,12 +501,15 @@ class UpdateChecker(private val context: Context) {
             val dir = updatesDir()
             val target = File(dir, "zayi-keyboard-${info.version}.apk")
             val part = File(dir, target.name + ".part")
-            if (part.exists()) part.delete()
             // A long download can drop part-way (tunnel, phone
-            // data). Resume from the byte reached with a Range
-            // request instead of starting over or failing.
-            var done = 0L
+            // data, app closed). The .part file is kept, so the
+            // next try resumes from the byte reached with a
+            // Range request instead of starting over.
+            var done = if (part.exists()) part.length() else 0L
             var total = info.apkSize
+            if (total > 0 && done > total) {
+                part.delete(); done = 0L
+            }
             var lastError: Exception? = null
             for (attempt in 0 until 6) {
                 if (total > 0 && done >= total) break

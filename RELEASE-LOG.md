@@ -37,3 +37,13 @@ Docked (30%, 0°), Numpad (32%, 4°, centre number pad).
 Toolbar picker row + Settings picker. Proofs proofs/v111
 360dp + tablet, light/dark, each variant. Tests+lint pass
 PC, signed, secret scan clean.
+
+## 1.1.2 — 2026-12-08
+
+Toolbar overlap fix: reserved toolbar band (102dp) + arc
+headroom, toolbar chips dip with the key arc, suggestion
+chips 112x48dp at 360dp with 6dp separators, best candidate
+centre + highlighted, mode/language in control row below.
+Pure geometry in Logic.kt, unit tests assert zero chip/key
+overlap all modes/variants. Proofs proofs/v112 (18 images,
+measured table). Split style cycles from toolbar chip.

@@ -9,6 +9,7 @@ Caddy at keyboard.zayi.my.id. Env: AUTH_URL, SERVICE_SECRET,
 DATA_DIR, PORT.
 """
 import hashlib
+import re
 import json
 import os
 import secrets
@@ -23,7 +24,9 @@ AUTH_URL = os.environ.get("AUTH_URL", "http://zayi-auth:5072").rstrip("/")
 SERVICE_SECRET = os.environ.get("SERVICE_SECRET", "")
 DATA_DIR = os.environ.get("DATA_DIR", "/data/keyboard-sync")
 PORT = int(os.environ.get("PORT", "8099"))
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+UPDATE_DIR = os.environ.get(
+    "UPDATE_DIR", os.path.join(DATA_DIR, "app-update"))
 _lock = threading.Lock()
 
 
@@ -62,6 +65,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def send_json(self, obj, code=200):
+        # Request log: method/path/status only, never body/secrets.
+        print(f"{self.command} "
+              f"{urllib.parse.urlparse(self.path).path} {code}",
+              flush=True)
         body = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -91,6 +98,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.route()
 
+    def do_HEAD(self):
+        self.route()
+
     def do_POST(self):
         self.route()
 
@@ -105,6 +115,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/health":
                 return self.send_json({"ok": True, "version": VERSION})
+            # Own-server update mirror (Reader parity): public
+            # manifest + APK download with Range resume.
+            if path == "/api/app-update" and self.command in (
+                    "GET", "HEAD"):
+                try:
+                    with open(os.path.join(
+                            UPDATE_DIR, "manifest.json")) as fh:
+                        return self.send_json(json.load(fh))
+                except Exception:
+                    return self.send_json({"error": "no update"}, 404)
+            if path == "/api/app-update/download" and \
+                    self.command in ("GET", "HEAD"):
+                return self.update_download()
             if path == "/api/app/login" and self.command == "POST":
                 return self.login()
             if path == "/api/app/keyboard-dictionary":
@@ -142,6 +165,56 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "not found"}, 404)
         except Exception:
             return self.send_json({"error": "try again"}, 500)
+
+    def update_download(self):
+        try:
+            with open(os.path.join(UPDATE_DIR,
+                                   "manifest.json")) as fh:
+                manifest = json.load(fh)
+        except Exception:
+            return self.send_json({"error": "no update"}, 404)
+        name = os.path.basename(manifest.get("apk_file") or "")
+        fpath = os.path.join(UPDATE_DIR, name)
+        if not name or not os.path.isfile(fpath):
+            return self.send_json({"error": "no update"}, 404)
+        size = os.path.getsize(fpath)
+        start, end, status = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)",
+                     self.headers.get("Range", "") or "")
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range",
+                                 "bytes */%d" % size)
+                self.end_headers()
+                return
+            status = 206
+        self.send_response(status)
+        self.send_header("Content-Type",
+                         "application/vnd.android.package-archive")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if status == 206:
+            self.send_header("Content-Range",
+                             "bytes %d-%d/%d" % (start, end, size))
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(fpath, "rb") as fh:
+            fh.seek(start)
+            remaining = end - start + 1
+            while remaining > 0:
+                chunk = fh.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
 
     def login(self):
         data = self.read_json()

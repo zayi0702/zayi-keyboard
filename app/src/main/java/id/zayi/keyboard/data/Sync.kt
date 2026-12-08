@@ -76,7 +76,14 @@ class DictionarySync {
     }
 
     private fun call(request: Request): String {
-        http.newCall(request).execute().use { resp ->
+        val response = try {
+            http.newCall(request).execute()
+        } catch (e: java.io.IOException) {
+            throw IllegalStateException(
+                "Cannot reach sync server. Check connection, " +
+                    "then tap Sync now to retry.")
+        }
+        response.use { resp ->
             val body = resp.body?.string().orEmpty()
             check(resp.isSuccessful) {
                 when (resp.code) {

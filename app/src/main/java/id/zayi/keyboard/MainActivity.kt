@@ -153,6 +153,8 @@ private fun SettingsScreen() {
     var syncOn by remember { mutableStateOf(store.syncEnabled) }
     var syncUser by remember { mutableStateOf(store.syncUsername) }
     var syncPass by remember { mutableStateOf("") }
+    var syncStatus by remember { mutableStateOf("") }
+    var syncBusy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var wordsVersion by remember { mutableStateOf(0) }
     val dict = remember(wordsVersion) { store.loadDictionary() }
@@ -163,6 +165,7 @@ private fun SettingsScreen() {
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var checking by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
+    var downloadPct by remember { mutableStateOf<Int?>(null) }
     var downloadedVersion by remember { mutableStateOf<String?>(null) }
     var showChangelog by remember { mutableStateOf(false) }
     val badge = updateBadgeVersion(
@@ -192,10 +195,18 @@ private fun SettingsScreen() {
         }
     }
 
+    // Reader parity: quiet check at launch when due, then
+    // every six hours while the app stays open. A downloaded
+    // update is shown as Install at once, never re-downloaded.
     LaunchedEffect(Unit) {
-        if (updateCheckDue(store.lastUpdateCheckMs,
-                System.currentTimeMillis())) {
-            checkUpdate(manual = false)
+        downloadedVersion = UpdateChecker(context)
+            .downloadedUpdate(null)?.version
+        while (true) {
+            if (updateCheckDue(store.lastUpdateCheckMs,
+                    System.currentTimeMillis())) {
+                checkUpdate(manual = false)
+            }
+            kotlinx.coroutines.delay(15L * 60L * 1000L)
         }
     }
 
@@ -436,40 +447,63 @@ private fun SettingsScreen() {
                     Row(horizontalArrangement =
                         Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
+                            if (syncUser.isBlank() ||
+                                syncPass.isEmpty()) {
+                                syncStatus = "Type ID and password first."
+                                return@Button
+                            }
                             scope.launch {
-                                status = "Syncing…"
+                                syncBusy = true
+                                syncStatus = "Syncing…"
                                 try {
                                     store.syncUsername = syncUser.trim()
                                     val merged = DictionarySync().sync(
                                         syncUser.trim(), syncPass, dict)
                                     store.saveDictionary(merged)
                                     wordsVersion++
-                                    status = "Sync done. " +
+                                    syncStatus = "Sync done. " +
                                         "${merged.words.size} words."
                                 } catch (e: Exception) {
-                                    status = e.message
-                                        ?: "Sync failed."
+                                    syncStatus = e.message
+                                        ?: "Sync failed. Tap Sync now to retry."
+                                } finally {
+                                    syncBusy = false
                                 }
                             }
-                        }, colors = ButtonDefaults.buttonColors(
+                        }, enabled = !syncBusy,
+                            colors = ButtonDefaults.buttonColors(
                             containerColor = House.AccentFill,
                             contentColor = House.OnAccent)) {
-                            Text("Sync now")
+                            Text(if (syncBusy) "Syncing…"
+                                else "Sync now")
                         }
-                        OutlinedButton(colors = BtnDefaults.outlinedButtonColors(contentColor = House.Accent), onClick = {
+                        OutlinedButton(enabled = !syncBusy,
+                            colors = BtnDefaults.outlinedButtonColors(contentColor = House.Accent), onClick = {
+                            if (syncUser.isBlank() ||
+                                syncPass.isEmpty()) {
+                                syncStatus = "Type ID and password first."
+                                return@OutlinedButton
+                            }
                             scope.launch {
+                                syncBusy = true
+                                syncStatus = "Deleting server copy…"
                                 try {
                                     val sync = DictionarySync()
                                     val token = sync.login(
                                         syncUser.trim(), syncPass)
                                     sync.deleteServerCopy(token)
-                                    status = "Server copy deleted."
+                                    syncStatus = "Server copy deleted."
                                 } catch (e: Exception) {
-                                    status = e.message
-                                        ?: "Delete failed."
+                                    syncStatus = e.message
+                                        ?: "Delete failed. Tap again to retry."
+                                } finally {
+                                    syncBusy = false
                                 }
                             }
                         }) { Text("Delete server copy") }
+                    }
+                    if (syncStatus.isNotEmpty()) {
+                        Text(syncStatus, color = House.Accent)
                     }
                 }
             }
@@ -487,6 +521,7 @@ private fun SettingsScreen() {
                             info == null -> checkUpdate(manual = true)
                             else -> scope.launch {
                                 downloading = true
+                                downloadPct = null
                                 try {
                                     val checker = UpdateChecker(context)
                                     if (!checker.canInstall()) {
@@ -496,7 +531,12 @@ private fun SettingsScreen() {
                                             "then tap again."
                                     } else {
                                         val file = checker.download(info)
-                                        { _, _ -> }
+                                        { done, total ->
+                                            downloadPct = if (total > 0) {
+                                                (done * 100 / total)
+                                                    .toInt()
+                                            } else null
+                                        }
                                         downloadedVersion = info.version
                                         if (!checker.install(file)) {
                                             status = "Installer did " +
@@ -514,8 +554,14 @@ private fun SettingsScreen() {
                     }, colors = ButtonDefaults.buttonColors(
                         containerColor = House.AccentFill,
                         contentColor = House.OnAccent)) {
-                        Text(updateButtonLabel(updateInfo?.version,
-                            checking, downloading, downloadedVersion))
+                        Text(
+                            if (downloading && downloadPct != null) {
+                                "Downloading update $downloadPct%"
+                            } else {
+                                updateButtonLabel(
+                                    updateInfo?.version, checking,
+                                    downloading, downloadedVersion)
+                            })
                     }
                     if (badge != null) {
                         Box(Modifier.size(10.dp).clip(CircleShape)
