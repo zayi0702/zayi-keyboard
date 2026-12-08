@@ -1,0 +1,483 @@
+package id.zayi.keyboard
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import id.zayi.keyboard.data.DictionarySync
+import id.zayi.keyboard.data.KbMode
+import id.zayi.keyboard.data.Store
+import id.zayi.keyboard.data.UpdateChecker
+import id.zayi.keyboard.data.UpdateInfo
+import id.zayi.keyboard.data.parseChangelog
+import id.zayi.keyboard.data.updateBadgeVersion
+import id.zayi.keyboard.data.updateButtonLabel
+import id.zayi.keyboard.data.updateCheckDue
+import id.zayi.keyboard.ui.House
+import id.zayi.keyboard.ui.ZayiTheme
+import kotlinx.coroutines.launch
+
+private const val REPO = "zayi0702/zayi-keyboard"
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { ZayiTheme { SettingsScreen() } }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(House.Surface)
+            .border(1.dp, House.Border, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        content()
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    label: String,
+    help: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(help, style = MaterialTheme.typography.bodyMedium,
+                color = House.Muted)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (selected) House.Accent else House.Card)
+            .border(1.dp, House.Border, RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+    ) {
+        Text(label, color = if (selected) House.OnAccent else House.Text,
+            style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun SettingsScreen() {
+    val context = LocalContext.current
+    val store = remember { Store(context) }
+    val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf(store.mode) }
+    var numberRow by remember { mutableStateOf(store.numberRow) }
+    var haptics by remember { mutableStateOf(store.haptics) }
+    var learn by remember { mutableStateOf(store.learn) }
+    var autocorrect by remember { mutableStateOf(store.autocorrect) }
+    var suggestions by remember { mutableStateOf(store.suggestions) }
+    var keyScale by remember { mutableStateOf(store.keyScale) }
+    var syncOn by remember { mutableStateOf(store.syncEnabled) }
+    var syncUser by remember { mutableStateOf(store.syncUsername) }
+    var syncPass by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    var wordsVersion by remember { mutableStateOf(0) }
+    val dict = remember(wordsVersion) { store.loadDictionary() }
+    val learned = remember(wordsVersion) {
+        dict.words.entries.sortedByDescending { it.value }
+    }
+
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadedVersion by remember { mutableStateOf<String?>(null) }
+    var showChangelog by remember { mutableStateOf(false) }
+    val badge = updateBadgeVersion(
+        store.savedUpdateVersion, BuildConfig.VERSION_NAME)
+
+    fun checkUpdate(manual: Boolean) {
+        if (checking) return
+        checking = true
+        scope.launch {
+            try {
+                val info = UpdateChecker(context).check(REPO)
+                store.lastUpdateCheckMs = System.currentTimeMillis()
+                if (info != null) {
+                    updateInfo = info
+                    store.savedUpdateVersion = info.version
+                    status = "Update ${info.version} is ready."
+                } else if (manual) {
+                    status = "You are on the newest version."
+                }
+                downloadedVersion = UpdateChecker(context)
+                    .downloadedUpdate(info?.version)?.version
+            } catch (e: Exception) {
+                if (manual) status = e.message ?: "Update check failed."
+            } finally {
+                checking = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (updateCheckDue(store.lastUpdateCheckMs,
+                System.currentTimeMillis())) {
+            checkUpdate(manual = false)
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(dict.exportText().toByteArray())
+                }
+                status = "Learned words exported."
+            }.onFailure { status = "Export failed." }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val text = context.contentResolver
+                    .openInputStream(uri)?.bufferedReader()?.readText()
+                    .orEmpty()
+                val added = dict.importText(text)
+                store.saveDictionary(dict)
+                wordsVersion++
+                status = "Imported $added entries."
+            }.onFailure { status = "Import failed." }
+        }
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().background(House.Bg).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Zayi Keyboard",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.weight(1f))
+                if (badge != null) {
+                    Box(Modifier.size(12.dp).clip(CircleShape)
+                        .background(House.Red))
+                }
+            }
+            Text("Ergonomic keyboard. Learns your words on this " +
+                "device. Password fields never learn.",
+                color = House.Muted)
+            if (status.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(status, color = House.Accent)
+            }
+        }
+
+        item {
+            Section("Turn it on") {
+                Text("1. Turn on Zayi Keyboard in system settings.\n" +
+                    "2. Choose Zayi Keyboard as your keyboard.",
+                    color = House.Muted)
+                Button(onClick = {
+                    context.startActivity(Intent(
+                        Settings.ACTION_INPUT_METHOD_SETTINGS))
+                }, colors = ButtonDefaults.buttonColors(
+                    containerColor = House.Accent,
+                    contentColor = House.OnAccent)) {
+                    Text("Open keyboard settings")
+                }
+                OutlinedButton(onClick = {
+                    val imm = context.getSystemService(
+                        InputMethodManager::class.java)
+                    imm?.showInputMethodPicker()
+                }) { Text("Choose keyboard") }
+            }
+        }
+
+        item {
+            Section("Layout") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KbMode.entries.take(3).forEach { m ->
+                        Chip(m.label, mode == m) {
+                            mode = m; store.mode = m
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KbMode.entries.drop(3).forEach { m ->
+                        Chip(m.label, mode == m) {
+                            mode = m; store.mode = m
+                        }
+                    }
+                }
+                ToggleRow("Number row", "Numbers above the letters.",
+                    numberRow) { numberRow = it; store.numberRow = it }
+                ToggleRow("Vibration", "Small buzz on each key.",
+                    haptics) { haptics = it; store.haptics = it }
+                Text("Key height", style = MaterialTheme.typography.bodyLarge)
+                Slider(value = keyScale, onValueChange = {
+                    keyScale = it; store.keyScale = it
+                }, valueRange = 0.8f..1.3f)
+            }
+        }
+
+        item {
+            Section("Learning") {
+                Text("Typed text stays on this device. No cloud " +
+                    "upload unless sync below is on. Password " +
+                    "fields never learn.", color = House.Muted)
+                ToggleRow("Learn my words",
+                    "Suggestions improve as you type.", learn) {
+                    learn = it; store.learn = it
+                }
+                ToggleRow("Suggestions",
+                    "Word suggestions above the keys.", suggestions) {
+                    suggestions = it; store.suggestions = it
+                }
+                ToggleRow("Autocorrect",
+                    "Fix typos. Tap undo in suggestions to revert.",
+                    autocorrect) {
+                    autocorrect = it; store.autocorrect = it
+                }
+                Text("${learned.size} learned words",
+                    color = House.Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        exportLauncher.launch("zayi-learned-words.txt")
+                    }) { Text("Export") }
+                    OutlinedButton(onClick = {
+                        importLauncher.launch(arrayOf("text/plain"))
+                    }) { Text("Import") }
+                    OutlinedButton(onClick = {
+                        dict.clear(); store.saveDictionary(dict)
+                        wordsVersion++; status = "Learned words cleared."
+                    }) { Text("Clear all") }
+                }
+            }
+        }
+
+        items(learned.take(100), key = { it.key }) { entry ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(House.Surface)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(entry.key, Modifier.weight(1f))
+                Text("×${entry.value}", color = House.Muted)
+                TextButton(onClick = {
+                    dict.deleteWord(entry.key)
+                    store.saveDictionary(dict)
+                    wordsVersion++
+                }) { Text("Delete") }
+            }
+        }
+
+        item {
+            Section("Sync learned words") {
+                Text("Optional. Off until you turn it on. Words " +
+                    "are encrypted on this device with your " +
+                    "password before upload. Server stores only " +
+                    "the encrypted copy.", color = House.Muted)
+                ToggleRow("Sync to my server",
+                    "Same learned words on phone, tablet, B6.",
+                    syncOn) {
+                    syncOn = it; store.syncEnabled = it
+                }
+                if (syncOn) {
+                    OutlinedTextField(syncUser, { syncUser = it },
+                        label = { Text("ID") },
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(syncPass, { syncPass = it },
+                        label = { Text("Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement =
+                        Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            scope.launch {
+                                status = "Syncing…"
+                                try {
+                                    store.syncUsername = syncUser.trim()
+                                    val merged = DictionarySync().sync(
+                                        syncUser.trim(), syncPass, dict)
+                                    store.saveDictionary(merged)
+                                    wordsVersion++
+                                    status = "Sync done. " +
+                                        "${merged.words.size} words."
+                                } catch (e: Exception) {
+                                    status = e.message
+                                        ?: "Sync failed."
+                                }
+                            }
+                        }, colors = ButtonDefaults.buttonColors(
+                            containerColor = House.Accent,
+                            contentColor = House.OnAccent)) {
+                            Text("Sync now")
+                        }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                try {
+                                    val sync = DictionarySync()
+                                    val token = sync.login(
+                                        syncUser.trim(), syncPass)
+                                    sync.deleteServerCopy(token)
+                                    status = "Server copy deleted."
+                                } catch (e: Exception) {
+                                    status = e.message
+                                        ?: "Delete failed."
+                                }
+                            }
+                        }) { Text("Delete server copy") }
+                    }
+                }
+            }
+        }
+
+        item {
+            Section("About") {
+                Text("Version ${BuildConfig.VERSION_NAME}",
+                    color = House.Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        val info = updateInfo
+                        when {
+                            info == null -> checkUpdate(manual = true)
+                            else -> scope.launch {
+                                downloading = true
+                                try {
+                                    val checker = UpdateChecker(context)
+                                    if (!checker.canInstall()) {
+                                        context.startActivity(
+                                            checker.installPermissionIntent())
+                                        status = "Allow installs, " +
+                                            "then tap again."
+                                    } else {
+                                        val file = checker.download(info)
+                                        { _, _ -> }
+                                        downloadedVersion = info.version
+                                        if (!checker.install(file)) {
+                                            status = "Installer did " +
+                                                "not open. Tap again."
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    status = e.message
+                                        ?: "Download failed."
+                                } finally {
+                                    downloading = false
+                                }
+                            }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(
+                        containerColor = House.Accent,
+                        contentColor = House.OnAccent)) {
+                        Text(updateButtonLabel(updateInfo?.version,
+                            checking, downloading, downloadedVersion))
+                    }
+                    if (badge != null) {
+                        Box(Modifier.size(10.dp).clip(CircleShape)
+                            .background(House.Red))
+                    }
+                    TextButton(onClick = { showChangelog = true }) {
+                        Text("Changelog")
+                    }
+                }
+                updateInfo?.let {
+                    Text(it.changelog, color = House.Muted)
+                }
+            }
+        }
+    }
+
+    if (showChangelog) {
+        val text = remember {
+            runCatching {
+                context.assets.open("CHANGELOG.md")
+                    .bufferedReader().readText()
+            }.getOrDefault("")
+        }
+        val releases = remember(text) { parseChangelog(text) }
+        AlertDialog(
+            onDismissRequest = { showChangelog = false },
+            title = { Text("What changed") },
+            text = {
+                LazyColumn {
+                    items(releases, key = { it.version }) { rel ->
+                        Column(Modifier.padding(bottom = 12.dp)) {
+                            Text("${rel.version} — ${rel.date}" +
+                                if (rel.version ==
+                                    BuildConfig.VERSION_NAME) {
+                                    " (you are on this version)"
+                                } else "",
+                                style = MaterialTheme.typography
+                                    .titleMedium)
+                            rel.blocks.forEach { Text(it) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showChangelog = false }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+}

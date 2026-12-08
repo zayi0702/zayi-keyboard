@@ -1,0 +1,66 @@
+package id.zayi.keyboard.data
+
+import android.content.Context
+import java.io.File
+
+/** Plain settings + learned dictionary, local device only. */
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences(
+        "zayi-keyboard", Context.MODE_PRIVATE)
+    private val dictFile = File(context.filesDir, "learned-words.txt")
+
+    var mode: KbMode
+        get() = runCatching {
+            KbMode.valueOf(prefs.getString("mode", "CURVED")!!)
+        }.getOrDefault(KbMode.CURVED)
+        set(v) = prefs.edit().putString("mode", v.name).apply()
+
+    var numberRow: Boolean
+        get() = prefs.getBoolean("numberRow", true)
+        set(v) = prefs.edit().putBoolean("numberRow", v).apply()
+    var haptics: Boolean
+        get() = prefs.getBoolean("haptics", true)
+        set(v) = prefs.edit().putBoolean("haptics", v).apply()
+    var learn: Boolean
+        get() = prefs.getBoolean("learn", true)
+        set(v) = prefs.edit().putBoolean("learn", v).apply()
+    var autocorrect: Boolean
+        get() = prefs.getBoolean("autocorrect", true)
+        set(v) = prefs.edit().putBoolean("autocorrect", v).apply()
+    var suggestions: Boolean
+        get() = prefs.getBoolean("suggestions", true)
+        set(v) = prefs.edit().putBoolean("suggestions", v).apply()
+    /** Key height scale 0.8..1.3 */
+    var keyScale: Float
+        get() = prefs.getFloat("keyScale", 1f)
+        set(v) = prefs.edit().putFloat("keyScale", v).apply()
+    var lastUpdateCheckMs: Long
+        get() = prefs.getLong("lastUpdateCheckMs", 0L)
+        set(v) = prefs.edit().putLong("lastUpdateCheckMs", v).apply()
+    /** Server sync of learned words. Default OFF. */
+    var syncEnabled: Boolean
+        get() = prefs.getBoolean("syncEnabled", false)
+        set(v) = prefs.edit().putBoolean("syncEnabled", v).apply()
+    var syncUsername: String
+        get() = prefs.getString("syncUsername", "")!!
+        set(v) = prefs.edit().putString("syncUsername", v).apply()
+    var savedUpdateVersion: String
+        get() = prefs.getString("savedUpdateVersion", "")!!
+        set(v) = prefs.edit().putString("savedUpdateVersion", v).apply()
+
+    fun loadDictionary(): LearnedDictionary {
+        val dict = LearnedDictionary()
+        if (dictFile.exists()) {
+            runCatching { dict.importText(dictFile.readText()) }
+        }
+        return dict
+    }
+
+    fun saveDictionary(dict: LearnedDictionary) {
+        runCatching {
+            val tmp = File(dictFile.parent, "learned-words.tmp")
+            tmp.writeText(dict.exportText())
+            tmp.renameTo(dictFile)
+        }
+    }
+}

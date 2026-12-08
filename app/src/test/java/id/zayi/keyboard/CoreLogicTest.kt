@@ -1,0 +1,77 @@
+package id.zayi.keyboard
+
+import id.zayi.keyboard.data.KbMode
+import id.zayi.keyboard.data.LearnedDictionary
+import id.zayi.keyboard.data.arcOffset
+import id.zayi.keyboard.data.boardSpan
+import id.zayi.keyboard.data.centreGap
+import id.zayi.keyboard.data.editDistance
+import id.zayi.keyboard.data.lastWords
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CoreLogicTest {
+    @Test fun curvedArcBendsToThumbs() {
+        assertEquals(0f, arcOffset(KbMode.CURVED, 0.5f), 0.001f)
+        assertTrue(arcOffset(KbMode.CURVED, 0f) < -0.4f)
+        assertTrue(arcOffset(KbMode.CURVED, 1f) < -0.4f)
+        assertEquals(0f, arcOffset(KbMode.NORMAL, 0f), 0.001f)
+    }
+
+    @Test fun splitGapAndOneHandSpan() {
+        assertTrue(centreGap(KbMode.SPLIT) > 0f)
+        assertEquals(0f, centreGap(KbMode.CURVED), 0.001f)
+        assertEquals(0.22f, boardSpan(KbMode.ONE_RIGHT).first, 0.001f)
+        assertEquals(0.78f, boardSpan(KbMode.ONE_LEFT).second, 0.001f)
+    }
+
+    @Test fun learnsWordsAndNextWord() {
+        val d = LearnedDictionary()
+        repeat(3) { d.learnWord("kasih", "terima") }
+        d.learnWord("kabar", "apa")
+        assertEquals("kasih", d.nextWords("terima").first())
+        assertTrue(d.completions("kas").contains("kasih"))
+    }
+
+    @Test fun autocorrectFixesTypoKeepsKnown() {
+        val d = LearnedDictionary()
+        assertEquals("address", d.autocorrect("adress"))
+        assertNull(d.autocorrect("the"))
+        d.learnWord("zayi", null)
+        assertNull(d.autocorrect("zayi"))
+    }
+
+    @Test fun exportImportMergeKeepsMax() {
+        val a = LearnedDictionary()
+        repeat(5) { a.learnWord("halo", "selamat") }
+        val b = LearnedDictionary()
+        b.learnWord("halo", "selamat")
+        b.importText(a.exportText())
+        assertEquals(5, b.words["halo"])
+        assertEquals("halo", b.nextWords("selamat").first())
+    }
+
+    @Test fun deleteAndClear() {
+        val d = LearnedDictionary()
+        d.learnWord("rahasia", null)
+        d.deleteWord("rahasia")
+        assertTrue(d.words.isEmpty())
+        d.learnWord("halo", null)
+        d.clear()
+        assertTrue(d.words.isEmpty() && d.pairs.isEmpty())
+    }
+
+    @Test fun lastWordsParsing() {
+        assertEquals("terima" to "kas", lastWords("terima kas"))
+        assertEquals("kasih" to "", lastWords("terima kasih "))
+        assertEquals(null to "", lastWords(""))
+    }
+
+    @Test fun editDistanceBasics() {
+        assertEquals(0, editDistance("abc", "abc"))
+        assertEquals(1, editDistance("abc", "abd"))
+        assertEquals(1, editDistance("teh", "the"))
+    }
+}
