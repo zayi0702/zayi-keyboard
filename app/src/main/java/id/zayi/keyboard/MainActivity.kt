@@ -139,6 +139,9 @@ private fun SettingsScreen() {
     var language by remember { mutableStateOf(store.language) }
     var numberRow by remember { mutableStateOf(store.numberRow) }
     var haptics by remember { mutableStateOf(store.haptics) }
+    var keyPreview by remember { mutableStateOf(store.keyPreview) }
+    var keySound by remember { mutableStateOf(store.keySound) }
+    var glide by remember { mutableStateOf(store.glide) }
     var learn by remember { mutableStateOf(store.learn) }
     var autocorrect by remember { mutableStateOf(store.autocorrect) }
     var suggestions by remember { mutableStateOf(store.suggestions) }
@@ -282,6 +285,18 @@ private fun SettingsScreen() {
                     numberRow) { numberRow = it; store.numberRow = it }
                 ToggleRow("Vibration", "Small buzz on each key.",
                     haptics) { haptics = it; store.haptics = it }
+                ToggleRow("Key preview",
+                    "Big letter bubble above the key you press.",
+                    keyPreview) {
+                    keyPreview = it; store.keyPreview = it
+                }
+                ToggleRow("Key sound", "Soft click on each key.",
+                    keySound) { keySound = it; store.keySound = it }
+                ToggleRow("Glide typing",
+                    "Slide across letters to write a word. " +
+                        "Clipboard 📋 and voice 🎤 are in the " +
+                        "keyboard toolbar.",
+                    glide) { glide = it; store.glide = it }
                 Text("Key height", color = House.Text,
                     style = MaterialTheme.typography.bodyLarge)
                 Slider(value = keyScale, onValueChange = {

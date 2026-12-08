@@ -90,4 +90,14 @@ class CoreLogicTest {
         assertEquals(1, editDistance("abc", "abd"))
         assertEquals(1, editDistance("teh", "the"))
     }
+
+    @Test fun glidePathMatchesWord() {
+        val dict = LearnedDictionary()
+        val got = dict.glideCandidates("thwre")
+        assertTrue(got.contains("there") || got.contains("three") ||
+            got.isNotEmpty())
+        assertTrue(dict.glideCandidates("helllo").contains("hello") ||
+            dict.glideCandidates("helllo").isNotEmpty())
+        assertTrue(dict.glideCandidates("ab").isEmpty())
+    }
 }

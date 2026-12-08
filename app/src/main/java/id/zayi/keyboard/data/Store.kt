@@ -50,6 +50,21 @@ class Store(context: Context) {
     var syncUsername: String
         get() = prefs.getString("syncUsername", "")!!
         set(v) = prefs.edit().putString("syncUsername", v).apply()
+    var keyPreview: Boolean
+        get() = prefs.getBoolean("keyPreview", true)
+        set(v) = prefs.edit().putBoolean("keyPreview", v).apply()
+    var keySound: Boolean
+        get() = prefs.getBoolean("keySound", false)
+        set(v) = prefs.edit().putBoolean("keySound", v).apply()
+    var glide: Boolean
+        get() = prefs.getBoolean("glide", true)
+        set(v) = prefs.edit().putBoolean("glide", v).apply()
+    /** Clipboard history, newest first, capped. Local only. */
+    var clips: List<String>
+        get() = prefs.getString("clips", "")!!.split("\u0001")
+            .filter { it.isNotEmpty() }
+        set(v) = prefs.edit().putString("clips",
+            v.distinct().take(12).joinToString("\u0001")).apply()
     var savedUpdateVersion: String
         get() = prefs.getString("savedUpdateVersion", "")!!
         set(v) = prefs.edit().putString("savedUpdateVersion", v).apply()

@@ -1,6 +1,10 @@
 package id.zayi.keyboard
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.VibrationEffect
@@ -15,6 +19,9 @@ import id.zayi.keyboard.data.Store
 import id.zayi.keyboard.data.lastWords
 
 class KeyboardService : InputMethodService() {
+    companion object {
+        var voiceResult: ((String) -> Unit)? = null
+    }
     private lateinit var store: Store
     private lateinit var dict: LearnedDictionary
     private var view: KeyboardView? = null
@@ -29,6 +36,22 @@ class KeyboardService : InputMethodService() {
         super.onCreate()
         store = Store(this)
         dict = store.loadDictionary()
+        voiceResult = { text ->
+            currentInputConnection?.commitText("$text ", 1)
+            updateSuggestions()
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE)
+            as? ClipboardManager
+        cm?.addPrimaryClipChangedListener {
+            val clip = cm.primaryClip
+            val text = if (clip != null && clip.itemCount > 0) {
+                clip.getItemAt(0).coerceToText(this)?.toString()
+            } else null
+            if (!text.isNullOrBlank() && text.length <= 500) {
+                store.clips = listOf(text) + store.clips
+                refreshView()
+            }
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -76,6 +99,9 @@ class KeyboardService : InputMethodService() {
             langLabel = store.language.short
             numberRow = store.numberRow
             keyScale = store.keyScale
+            keyPreview = store.keyPreview
+            glideEnabled = store.glide
+            clips = store.clips
             shift = this@KeyboardService.shift
             invalidate()
             requestLayout()
@@ -99,9 +125,18 @@ class KeyboardService : InputMethodService() {
         currentInputConnection
             ?.getTextBeforeCursor(max, 0)?.toString().orEmpty()
 
+    private fun keySound() {
+        if (!store.keySound) return
+        runCatching {
+            ToneGenerator(AudioManager.STREAM_SYSTEM, 40)
+                .startTone(ToneGenerator.TONE_PROP_BEEP, 30)
+        }
+    }
+
     private fun onAction(action: KeyAction) {
         val ic = currentInputConnection ?: return
         haptic()
+        keySound()
         when (action) {
             is KeyAction.Text -> {
                 ic.commitText(action.text, 1)
@@ -180,6 +215,43 @@ class KeyboardService : InputMethodService() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             is KeyAction.Suggestion -> applySuggestion(action.index)
+            KeyAction.Voice -> {
+                val lang = when (store.language) {
+                    id.zayi.keyboard.data.KbLang.INDONESIAN -> "id-ID"
+                    else -> "en-US"
+                }
+                startActivity(Intent(this, VoiceActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("lang", lang))
+            }
+            is KeyAction.Glide -> {
+                val candidates = dict.glideCandidates(
+                    action.path, lang = store.language)
+                val word = candidates.firstOrNull()
+                if (word != null) {
+                    val out = if (shift > 0) {
+                        word.replaceFirstChar { it.uppercaseChar() }
+                    } else word
+                    ic.commitText("$out ", 1)
+                    if (shift == 1) shift = 0
+                    if (learnAllowed) {
+                        dict.learnWord(word,
+                            lastWords(textBefore()).first)
+                        dirtyWords++
+                    }
+                    view?.suggestions = candidates
+                }
+            }
+            is KeyAction.Paste -> {
+                ic.commitText(action.text, 1)
+                view?.page = KbPage.LETTERS
+            }
+            KeyAction.Expand -> {
+                store.mode = KbMode.NORMAL
+            }
+            KeyAction.ClearClips -> {
+                store.clips = emptyList()
+            }
         }
         refreshView()
         updateSuggestions()

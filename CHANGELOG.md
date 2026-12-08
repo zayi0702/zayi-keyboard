@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 — 2026-12-08
+
+- Refined design after SwiftKey and Gboard reference study:
+  cleaner key spacing, borders, toolbar, suggestion strip.
+- Glide typing: slide across letters, word appears.
+- Clipboard panel: tap 📋, paste recent copies.
+- Voice key: tap 🎤, speak, text appears.
+- Key preview bubble and key sound, both toggleable.
+- Curved, split, and one-hand modes stay. Learning, sync,
+  and language picker stay.
+
 ## 1.0.1 — 2026-12-08
 
 - Fix hard-to-see headings in dark mode.

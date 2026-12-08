@@ -37,6 +37,11 @@ sealed interface KeyAction {
     data object Hide : KeyAction
     data object OpenSettings : KeyAction
     data class Suggestion(val index: Int) : KeyAction
+    data object Voice : KeyAction
+    data class Glide(val path: String) : KeyAction
+    data class Paste(val text: String) : KeyAction
+    data object ClearClips : KeyAction
+    data object Expand : KeyAction
 }
 
 private data class Key(
@@ -62,6 +67,9 @@ class KeyboardView(context: Context) : View(context) {
     var suggestions: List<String> = emptyList()
     var langLabel: String = "EN+ID"
     var enterLabel: String = "↵"
+    var keyPreview: Boolean = true
+    var glideEnabled: Boolean = true
+    var clips: List<String> = emptyList()
 
     private var keys: List<Key> = emptyList()
     private var pressed: Key? = null
@@ -70,6 +78,9 @@ class KeyboardView(context: Context) : View(context) {
     private var downX = 0f
     private var downY = 0f
     private var swiped = false
+    private val glidePath = mutableListOf<Char>()
+    private val trail = mutableListOf<Pair<Float, Float>>()
+    private var gliding = false
     private val handler = Handler(Looper.getMainLooper())
     private var repeatRunnable: Runnable? = null
     private var longRunnable: Runnable? = null
@@ -97,6 +108,20 @@ class KeyboardView(context: Context) : View(context) {
         color = keyText
         textAlign = Paint.Align.CENTER
     }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+        color = if (dark) Color.rgb(58, 64, 74)
+            else Color.rgb(214, 200, 174)
+    }
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = if (dark) Color.rgb(208, 138, 78)
+            else Color.rgb(138, 75, 31)
+        alpha = 170
+    }
     private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (dark) Color.rgb(201, 194, 180)
             else Color.rgb(92, 85, 74)
@@ -108,6 +133,7 @@ class KeyboardView(context: Context) : View(context) {
             KbPage.LETTERS -> 3
             KbPage.SYMBOLS, KbPage.SYMBOLS2 -> 3
             KbPage.EMOJI -> 4
+            KbPage.CLIPBOARD -> 4
         }
         if (page == KbPage.LETTERS && numberRow) n++
         return n + 1 // bottom row
@@ -126,22 +152,36 @@ class KeyboardView(context: Context) : View(context) {
         val density = resources.displayMetrics.density
         val toolbarH = 44f * density
         val keyH = 52f * density * keyScale
-        val gap = 3f * density
+        val gap = 2.5f * density
         val (spanL, spanR) = boardSpan(mode)
         val boardL = width * spanL
         val boardW = width * (spanR - spanL)
         val out = mutableListOf<Key>()
 
-        // Toolbar: mode, suggestions (3), settings, hide.
-        val toolY = 2f * density
-        val toolH = toolbarH - 4f * density
-        out += Key(mode.label, KeyAction.CycleMode,
-            RectF(gap, toolY, width * 0.20f, toolY + toolH), special = true)
-        out += Key(langLabel, KeyAction.CycleLanguage,
-            RectF(width * 0.205f, toolY, width * 0.30f, toolY + toolH),
+        // Toolbar: mode | language | suggestions | clipboard,
+        // voice, settings, hide. Fixed icon slots at right with
+        // edge padding so nothing clips at 360px; suggestions
+        // share the centre evenly.
+        val pad = 6f * density
+        val toolY = 5f * density
+        val toolH = toolbarH - 8f * density
+        val iconW = 38f * density
+        val hideR = width - pad
+        val gearR = hideR - iconW - gap
+        val voiceR = gearR - iconW - gap
+        val clipR = voiceR - iconW - gap
+        val modeW = 62f * density
+        val langW = 52f * density
+        out += Key(mode.short, KeyAction.CycleMode,
+            RectF(pad, toolY, pad + modeW, toolY + toolH),
             special = true)
-        val sugL = width * 0.305f
-        val sugW = width * 0.515f / 3f
+        out += Key(langLabel, KeyAction.CycleLanguage,
+            RectF(pad + modeW + gap, toolY,
+                pad + modeW + gap + langW, toolY + toolH),
+            special = true)
+        val sugL = pad + modeW + langW + gap * 3
+        val sugR = clipR - iconW - gap * 2
+        val sugW = (sugR - sugL) / 3f
         for (i in 0 until 3) {
             val label = suggestions.getOrNull(i).orEmpty()
             if (label.isNotEmpty()) {
@@ -151,12 +191,33 @@ class KeyboardView(context: Context) : View(context) {
                     special = true)
             }
         }
+        out += Key("📋", KeyAction.Page(
+            if (page == KbPage.CLIPBOARD) KbPage.LETTERS
+            else KbPage.CLIPBOARD),
+            RectF(clipR - iconW, toolY, clipR, toolY + toolH),
+            special = true)
+        out += Key("🎤", KeyAction.Voice,
+            RectF(voiceR - iconW, toolY, voiceR, toolY + toolH),
+            special = true)
         out += Key("⚙", KeyAction.OpenSettings,
-            RectF(width * 0.83f, toolY, width * 0.915f, toolY + toolH),
+            RectF(gearR - iconW, toolY, gearR, toolY + toolH),
             special = true)
         out += Key("⌄", KeyAction.Hide,
-            RectF(width * 0.92f, toolY, width - gap, toolY + toolH),
+            RectF(hideR - iconW, toolY, hideR, toolY + toolH),
             special = true)
+
+        // One-hand: expand arrow in the empty side strip.
+        if (mode == KbMode.ONE_LEFT || mode == KbMode.ONE_RIGHT) {
+            val stripL = if (mode == KbMode.ONE_LEFT) {
+                width * 0.79f
+            } else pad
+            val stripR = if (mode == KbMode.ONE_LEFT) {
+                width - pad
+            } else width * 0.21f
+            out += Key("⤢", KeyAction.Expand,
+                RectF(stripL, toolbarH + 8f * density, stripR,
+                    toolbarH + 52f * density), special = true)
+        }
 
         val rows: List<List<Pair<String, KeyAction>>> = buildRows()
         rows.forEachIndexed { rowIdx, row ->
@@ -168,14 +229,19 @@ class KeyboardView(context: Context) : View(context) {
                 val x0f = (unit / totalWeight).toFloat()
                 val x1f = ((unit + wgt) / totalWeight).toFloat()
                 unit += wgt
-                // Split: compress halves away from centre gap.
+                // Split: each half anchored to its side at
+                // normal key size; centre gap stays empty.
+                // Keys never stretch across the gap: a key is
+                // mapped inside its own half only.
                 val gapF = centreGap(mode)
+                val cx = (x0f + x1f) / 2f
+                // Side decided by key centre, so centre keys
+                // keep normal width inside their half.
                 fun mapX(f: Float): Float = if (gapF == 0f) f else {
                     val half = (1f - gapF) / 2f
-                    if (f <= 0.5f) f * 2f * half
-                    else (1f - gapF) / 2f + gapF + (f - 0.5f) * 2f * half
+                    if (cx < 0.5f) (f / 0.5f) * half
+                    else half + gapF + ((f - 0.5f) / 0.5f) * half
                 }
-                val cx = (x0f + x1f) / 2f
                 val arc = arcOffset(mode, cx) * keyH
                 val rect = RectF(
                     boardL + boardW * mapX(x0f) + gap,
@@ -205,6 +271,7 @@ class KeyboardView(context: Context) : View(context) {
     private fun buildRows(): List<List<Pair<String, KeyAction>>> {
         val rows = mutableListOf<List<Pair<String, KeyAction>>>()
         when (page) {
+            KbPage.CLIPBOARD -> { /* rows built below */ }
             KbPage.LETTERS -> {
                 if (numberRow) rows += NUMBER_ROW.map {
                     it.toString() to KeyAction.Text(it.toString())
@@ -265,6 +332,27 @@ class KeyboardView(context: Context) : View(context) {
                 }
             }
         }
+        if (page == KbPage.CLIPBOARD) {
+            val items = if (clips.isEmpty()) {
+                listOf("Clipboard is empty. Copy text in any app, " +
+                    "then tap it here to paste.")
+            } else clips.take(8)
+            items.chunked(2).forEach { pair ->
+                rows += pair.map { clip ->
+                    val label = if (clip.length > 22) {
+                        clip.take(22) + "…"
+                    } else clip
+                    label to KeyAction.Paste(clip)
+                }
+            }
+            while (rows.size < 4) rows += listOf(
+                "" to KeyAction.Page(KbPage.CLIPBOARD))
+            rows += listOf(
+                "Clear clipboard" to KeyAction.ClearClips,
+                "ABC" to KeyAction.Page(KbPage.LETTERS),
+                "⌫" to KeyAction.Delete)
+            return rows
+        }
         // Bottom row.
         val bottom = mutableListOf<Pair<String, KeyAction>>()
         bottom += (if (page == KbPage.LETTERS) "?123" else "ABC") to
@@ -292,10 +380,16 @@ class KeyboardView(context: Context) : View(context) {
                 key.special -> specialPaint
                 else -> keyPaint
             }
-            canvas.drawRoundRect(key.rect, 8f * density, 8f * density, paint)
+            canvas.drawRoundRect(key.rect, 10f * density,
+                10f * density, paint)
+            if (key != pressed) {
+                canvas.drawRoundRect(key.rect, 10f * density,
+                    10f * density, borderPaint)
+            }
             val isToolbar = key.rect.top < 44f * density
             textPaint.textSize = when {
-                isToolbar -> 14f * density
+                isToolbar && key.label.length > 6 -> 11f * density
+                isToolbar -> 13f * density
                 key.label.length > 3 -> 13f * density
                 key.label.length > 1 -> 16f * density
                 else -> 20f * density
@@ -309,6 +403,37 @@ class KeyboardView(context: Context) : View(context) {
                 canvas.drawText(key.alt.take(1),
                     key.rect.right - 9f * density,
                     key.rect.top + 12f * density, smallPaint)
+            }
+        }
+        // Glide trail.
+        if (trail.size > 1) {
+            trailPaint.strokeWidth = 5f * density
+            for (i in 1 until trail.size) {
+                canvas.drawLine(trail[i - 1].first,
+                    trail[i - 1].second, trail[i].first,
+                    trail[i].second, trailPaint)
+            }
+        }
+        // Key press preview bubble (Gboard-style), toggleable.
+        pressed?.let { key ->
+            if (keyPreview && !gliding && longPressKey == null &&
+                key.label.length == 1 &&
+                key.rect.top >= 44f * density) {
+                val pw = key.rect.width() * 1.35f
+                val ph = 58f * density
+                val left = (key.rect.centerX() - pw / 2f)
+                    .coerceIn(4f, width - pw - 4f)
+                val top = (key.rect.top - ph - 6f * density)
+                    .coerceAtLeast(2f)
+                val rect = RectF(left, top, left + pw, top + ph)
+                canvas.drawRoundRect(rect, 12f * density,
+                    12f * density, pressedPaint)
+                textPaint.textSize = 28f * density
+                textPaint.color = pressedText
+                val ty = rect.centerY() -
+                    (textPaint.descent() + textPaint.ascent()) / 2f
+                canvas.drawText(key.label, rect.centerX(), ty,
+                    textPaint)
             }
         }
         // Long-press alternatives popup.
@@ -343,6 +468,14 @@ class KeyboardView(context: Context) : View(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y; swiped = false
+                glidePath.clear(); trail.clear(); gliding = false
+                keyAt(event.x, event.y)?.let { k ->
+                    if (k.label.length == 1 &&
+                        k.label[0].isLetter() &&
+                        page == KbPage.LETTERS) {
+                        glidePath += k.label[0].lowercaseChar()
+                    }
+                }
                 pressed = keyAt(event.x, event.y)
                 longPressKey = null; altIndex = 0
                 pressed?.let { key ->
@@ -400,7 +533,30 @@ class KeyboardView(context: Context) : View(context) {
                             }
                         }
                         else -> {
-                            if (abs(dx) > 60f * density ||
+                            if (glideEnabled &&
+                                page == KbPage.LETTERS &&
+                                key.label.length == 1 &&
+                                key.label[0].isLetter()) {
+                                val over = keyAt(event.x, event.y)
+                                if (over != null &&
+                                    over.label.length == 1 &&
+                                    over.label[0].isLetter()) {
+                                    val ch = over.label[0]
+                                        .lowercaseChar()
+                                    if (glidePath.lastOrNull() != ch) {
+                                        glidePath += ch
+                                    }
+                                    if (glidePath.size >= 3) {
+                                        if (!gliding) {
+                                            gliding = true
+                                            stopTimers()
+                                        }
+                                        trail += event.x to event.y
+                                        pressed = over
+                                        invalidate()
+                                    }
+                                }
+                            } else if (abs(dx) > 60f * density ||
                                 abs(dy) > 60f * density) {
                                 pressed = keyAt(event.x, event.y)
                                 invalidate()
@@ -417,10 +573,15 @@ class KeyboardView(context: Context) : View(context) {
                     MotionEvent.ACTION_UP) {
                     val alt = lp.alt.getOrNull(altIndex)?.toString()
                     if (alt != null) listener?.invoke(KeyAction.Text(alt))
+                } else if (gliding &&
+                    event.actionMasked == MotionEvent.ACTION_UP) {
+                    listener?.invoke(KeyAction.Glide(
+                        glidePath.joinToString("")))
                 } else if (!swiped &&
                     event.actionMasked == MotionEvent.ACTION_UP) {
                     pressed?.let { listener?.invoke(it.action) }
                 }
+                glidePath.clear(); trail.clear(); gliding = false
                 pressed = null; longPressKey = null
                 invalidate()
                 return true

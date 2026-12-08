@@ -2,12 +2,14 @@ package id.zayi.keyboard.data
 
 import kotlin.math.abs
 
-enum class KbMode(val label: String) {
-    NORMAL("Normal"), CURVED("Curved"), SPLIT("Split"),
-    ONE_LEFT("One hand left"), ONE_RIGHT("One hand right"),
+enum class KbMode(val label: String, val short: String) {
+    NORMAL("Normal", "Normal"), CURVED("Curved", "Curved"),
+    SPLIT("Split", "Split"),
+    ONE_LEFT("One hand left", "Left"),
+    ONE_RIGHT("One hand right", "Right"),
 }
 
-enum class KbPage { LETTERS, SYMBOLS, SYMBOLS2, EMOJI }
+enum class KbPage { LETTERS, SYMBOLS, SYMBOLS2, EMOJI, CLIPBOARD }
 
 /** Dictionary language for suggestions and autocorrect. */
 enum class KbLang(val label: String, val short: String) {
@@ -49,6 +51,11 @@ fun arcOffset(mode: KbMode, x: Float): Float = when (mode) {
         val side = if (x < 0.5f) x * 2f else (1f - x) * 2f
         -(side * side) * 0.35f
     }
+    // One-hand keeps a gentle curve, compact like FLKB.
+    KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
+        val d = abs(x - 0.5f) * 2f
+        -(d * d) * 0.30f
+    }
     else -> 0f
 }
 
@@ -60,7 +67,7 @@ fun boardSpan(mode: KbMode): Pair<Float, Float> = when (mode) {
 }
 
 /** Centre gap fraction for split mode. */
-fun centreGap(mode: KbMode): Float = if (mode == KbMode.SPLIT) 0.14f else 0f
+fun centreGap(mode: KbMode): Float = if (mode == KbMode.SPLIT) 0.16f else 0f
 
 // ---------- learning dictionary ----------
 
@@ -136,6 +143,31 @@ class LearnedDictionary {
             }
         }
         return best
+    }
+
+    /**
+     * Glide typing: path is letters touched while sliding.
+     * Candidate must start/end with path ends and its letters
+     * appear in order along the path (subsequence match).
+     */
+    fun glideCandidates(path: String, limit: Int = 3,
+        lang: KbLang = KbLang.MIXED): List<String> {
+        val p = path.lowercase().filter { it.isLetter() }
+        if (p.length < 3) return emptyList()
+        fun subseq(word: String): Boolean {
+            var i = 0
+            for (c in p) if (i < word.length && word[i] == c) i++
+            return i == word.length
+        }
+        val seeds = seedWords(lang)
+        val pool = (words.keys + seeds).distinct()
+        return pool.filter { w ->
+            w.length >= 2 && w.first() == p.first() &&
+                w.last() == p.last() && subseq(w)
+        }.sortedWith(compareByDescending<String> {
+            words[it] ?: 0
+        }.thenBy { seeds.indexOf(it).let { i -> if (i < 0) 9999 else i } }
+            .thenByDescending { it.length }).take(limit)
     }
 
     fun deleteWord(word: String) {
