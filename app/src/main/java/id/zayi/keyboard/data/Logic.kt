@@ -9,6 +9,13 @@ enum class KbMode(val label: String) {
 
 enum class KbPage { LETTERS, SYMBOLS, SYMBOLS2, EMOJI }
 
+/** Dictionary language for suggestions and autocorrect. */
+enum class KbLang(val label: String, val short: String) {
+    ENGLISH("English", "EN"),
+    INDONESIAN("Indonesian", "ID"),
+    MIXED("English + Indonesian", "EN+ID"),
+}
+
 val LETTER_ROWS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 val NUMBER_ROW = "1234567890"
 val SYMBOL_ROWS = listOf("1234567890", "@#\$%&-_=+/", "*\"':;!?()")
@@ -82,39 +89,44 @@ class LearnedDictionary {
         }
     }
 
-    fun completions(prefix: String, limit: Int = 3): List<String> {
+    fun completions(prefix: String, limit: Int = 3,
+        lang: KbLang = KbLang.MIXED): List<String> {
         val p = prefix.lowercase()
         if (p.isEmpty()) return emptyList()
         val learned = words.entries
             .filter { it.key.startsWith(p) && it.key != p }
             .sortedByDescending { it.value }
             .map { it.key }
-        val seed = SEED_WORDS.filter { it.startsWith(p) && it != p }
+        val seed = seedWords(lang).filter { it.startsWith(p) && it != p }
         return (learned + seed).distinct().take(limit)
     }
 
-    fun nextWords(prev: String, limit: Int = 3): List<String> {
+    fun nextWords(prev: String, limit: Int = 3,
+        lang: KbLang = KbLang.MIXED): List<String> {
         val p = prev.lowercase().trim()
         val fromPairs = pairs[p]?.entries
             ?.sortedByDescending { it.value }?.map { it.key }
             .orEmpty()
         val common = COMMON_NEXT[p].orEmpty()
+            .filter { it in seedWords(lang) }
         return (fromPairs + common).distinct().take(limit)
     }
 
     /** Best autocorrect candidate, or null to keep as typed. */
-    fun autocorrect(word: String): String? {
+    fun autocorrect(word: String,
+        lang: KbLang = KbLang.MIXED): String? {
         val w = word.lowercase()
         if (w.length < 3) return null
-        if (words.containsKey(w) || w in SEED_WORDS) return null
-        val pool = (words.keys + SEED_WORDS).distinct()
+        val seeds = seedWords(lang)
+        if (words.containsKey(w) || w in seeds) return null
+        val pool = (words.keys + seeds).distinct()
         var best: String? = null
         var bestScore = Int.MAX_VALUE
         for (cand in pool) {
             if (abs(cand.length - w.length) > 2) continue
             val d = editDistance(w, cand)
             if (d > 2) continue
-            val rank = SEED_WORD_LIST.indexOf(cand)
+            val rank = seeds.indexOf(cand)
                 .let { if (it < 0) 5000 else it }
             val score = d * 100000 +
                 abs(cand.length - w.length) * 10000 + rank -
@@ -217,8 +229,7 @@ val COMMON_NEXT: Map<String, List<String>> = mapOf(
     "how" to listOf("are", "is"),
 )
 
-val SEED_WORD_LIST: List<String> = (
-    // English common
+val SEED_EN_LIST: List<String> = (
     "the of and a to in is you that it he was for on are as with his they i " +
     "at be this have from or one had by word but not what all were we when " +
     "your can said there use an each which she do how their if will up other " +
@@ -239,8 +250,9 @@ val SEED_WORD_LIST: List<String> = (
     "those both paper together got group often run morning night today tomorrow " +
     "please thank thanks hello sorry yes okay really much love happy birthday " +
     "phone message call later soon meeting work home office money price buy " +
-    "sell order delivery address payment bank account password email " +
-    // Indonesian common
+    "sell order delivery address payment bank account password email"
+    ).split(" ")
+val SEED_ID_LIST: List<String> = (
     "yang dan di ke dari ini itu dengan untuk tidak ada akan saya aku kamu " +
     "dia kami kita mereka bisa sudah juga atau karena tapi kalau jadi lebih " +
     "sangat hanya saja lagi masih harus mau ingin tahu seperti setelah sebelum " +
@@ -257,4 +269,11 @@ val SEED_WORD_LIST: List<String> = (
     "main game menang kalah cepat lambat besar kecil banyak sedikit semua " +
     "setiap beberapa pertama kedua terakhir baru lama muda tua cantik tampan"
     ).split(" ")
+val SEED_WORD_LIST: List<String> = SEED_EN_LIST + SEED_ID_LIST
 val SEED_WORDS: Set<String> = SEED_WORD_LIST.toSet()
+
+fun seedWords(lang: KbLang): List<String> = when (lang) {
+    KbLang.ENGLISH -> SEED_EN_LIST
+    KbLang.INDONESIAN -> SEED_ID_LIST
+    KbLang.MIXED -> SEED_WORD_LIST
+}

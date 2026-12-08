@@ -73,6 +73,7 @@ class KeyboardService : InputMethodService() {
     private fun refreshView() {
         view?.apply {
             mode = store.mode
+            langLabel = store.language.short
             numberRow = store.numberRow
             keyScale = store.keyScale
             shift = this@KeyboardService.shift
@@ -168,6 +169,11 @@ class KeyboardService : InputMethodService() {
                 store.mode = modes[(modes.indexOf(store.mode) + 1) %
                     modes.size]
             }
+            KeyAction.CycleLanguage -> {
+                val langs = id.zayi.keyboard.data.KbLang.entries
+                store.language = langs[
+                    (langs.indexOf(store.language) + 1) % langs.size]
+            }
             KeyAction.Hide -> requestHideSelf(0)
             KeyAction.OpenSettings -> {
                 startActivity(Intent(this, MainActivity::class.java)
@@ -186,7 +192,7 @@ class KeyboardService : InputMethodService() {
         val (prev, current) = lastWords(textBefore())
         if (current.isEmpty()) return
         if (store.autocorrect && learnAllowed) {
-            val fixed = dict.autocorrect(current)
+            val fixed = dict.autocorrect(current, store.language)
             if (fixed != null && fixed != current.lowercase()) {
                 val replacement = if (current.first().isUpperCase()) {
                     fixed.replaceFirstChar { it.uppercaseChar() }
@@ -227,8 +233,8 @@ class KeyboardService : InputMethodService() {
             undoOriginal != null -> listOf(
                 "↩ ${undoOriginal}", undoCorrected.orEmpty())
                 .filter { it.isNotBlank() }
-            current.isNotEmpty() -> dict.completions(current)
-            prev != null -> dict.nextWords(prev)
+            current.isNotEmpty() -> dict.completions(current, lang = store.language)
+            prev != null -> dict.nextWords(prev, lang = store.language)
             else -> emptyList()
         }
         v.invalidate()

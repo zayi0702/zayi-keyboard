@@ -1,5 +1,6 @@
 package id.zayi.keyboard
 
+import id.zayi.keyboard.data.KbLang
 import id.zayi.keyboard.data.KbMode
 import id.zayi.keyboard.data.LearnedDictionary
 import id.zayi.keyboard.data.arcOffset
@@ -67,6 +68,21 @@ class CoreLogicTest {
         assertEquals("terima" to "kas", lastWords("terima kas"))
         assertEquals("kasih" to "", lastWords("terima kasih "))
         assertEquals(null to "", lastWords(""))
+    }
+
+    @Test fun languageDictionaries() {
+        val d = LearnedDictionary()
+        assertTrue(d.completions("thank", lang = KbLang.ENGLISH)
+            .contains("thanks"))
+        assertTrue(d.completions("thank", lang = KbLang.INDONESIAN)
+            .none { it == "thanks" })
+        assertTrue(d.completions("terim", lang = KbLang.INDONESIAN)
+            .contains("terima"))
+        assertTrue(d.nextWords("terima", lang = KbLang.INDONESIAN)
+            .contains("kasih"))
+        assertTrue(d.nextWords("terima", lang = KbLang.ENGLISH)
+            .none { it == "kasih" })
+        assertEquals("the", d.autocorrect("teh", KbLang.ENGLISH))
     }
 
     @Test fun editDistanceBasics() {

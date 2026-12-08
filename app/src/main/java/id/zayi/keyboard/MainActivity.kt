@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import id.zayi.keyboard.data.DictionarySync
+import id.zayi.keyboard.data.KbLang
 import id.zayi.keyboard.data.KbMode
 import id.zayi.keyboard.data.Store
 import id.zayi.keyboard.data.UpdateChecker
@@ -135,6 +136,7 @@ private fun SettingsScreen() {
     val store = remember { Store(context) }
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(store.mode) }
+    var language by remember { mutableStateOf(store.language) }
     var numberRow by remember { mutableStateOf(store.numberRow) }
     var haptics by remember { mutableStateOf(store.haptics) }
     var learn by remember { mutableStateOf(store.learn) }
@@ -289,6 +291,26 @@ private fun SettingsScreen() {
                         thumbColor = House.AccentFill,
                         activeTrackColor = House.AccentFill,
                         inactiveTrackColor = House.Border))
+            }
+        }
+
+        item {
+            Section("Language") {
+                Text("Dictionary for suggestions and autocorrect. " +
+                    "Tap EN+ID on the keyboard to change fast.",
+                    color = House.Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KbLang.entries.forEach { lang ->
+                        Chip(lang.short, language == lang) {
+                            language = lang; store.language = lang
+                        }
+                    }
+                }
+                Text("Now: ${language.label}.",
+                    color = House.Text)
+                Text("Dictionaries are built in. No download needed. " +
+                    "Your learned words stay in every language.",
+                    color = House.Muted)
             }
         }
 

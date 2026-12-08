@@ -6,6 +6,8 @@
 - Light and dark themes follow your phone setting.
 - All text contrast checked: at least 4.5 to 1.
 - Keyboard keys follow light and dark too.
+- Language picker: English, Indonesian, or both.
+  Tap EN+ID on the keyboard to change fast.
 
 
 ## 1.0.0 — 2026-12-08

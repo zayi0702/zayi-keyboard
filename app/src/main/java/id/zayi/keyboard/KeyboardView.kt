@@ -33,6 +33,7 @@ sealed interface KeyAction {
     data class CursorMove(val delta: Int) : KeyAction
     data class Page(val page: KbPage) : KeyAction
     data object CycleMode : KeyAction
+    data object CycleLanguage : KeyAction
     data object Hide : KeyAction
     data object OpenSettings : KeyAction
     data class Suggestion(val index: Int) : KeyAction
@@ -59,6 +60,7 @@ class KeyboardView(context: Context) : View(context) {
     var numberRow: Boolean = true
     var keyScale: Float = 1f
     var suggestions: List<String> = emptyList()
+    var langLabel: String = "EN+ID"
     var enterLabel: String = "↵"
 
     private var keys: List<Key> = emptyList()
@@ -134,9 +136,12 @@ class KeyboardView(context: Context) : View(context) {
         val toolY = 2f * density
         val toolH = toolbarH - 4f * density
         out += Key(mode.label, KeyAction.CycleMode,
-            RectF(gap, toolY, width * 0.22f, toolY + toolH), special = true)
-        val sugL = width * 0.23f
-        val sugW = width * 0.59f / 3f
+            RectF(gap, toolY, width * 0.20f, toolY + toolH), special = true)
+        out += Key(langLabel, KeyAction.CycleLanguage,
+            RectF(width * 0.205f, toolY, width * 0.30f, toolY + toolH),
+            special = true)
+        val sugL = width * 0.305f
+        val sugW = width * 0.515f / 3f
         for (i in 0 until 3) {
             val label = suggestions.getOrNull(i).orEmpty()
             if (label.isNotEmpty()) {

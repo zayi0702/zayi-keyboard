@@ -15,6 +15,12 @@ class Store(context: Context) {
         }.getOrDefault(KbMode.CURVED)
         set(v) = prefs.edit().putString("mode", v.name).apply()
 
+    var language: KbLang
+        get() = runCatching {
+            KbLang.valueOf(prefs.getString("language", "MIXED")!!)
+        }.getOrDefault(KbLang.MIXED)
+        set(v) = prefs.edit().putString("language", v.name).apply()
+
     var numberRow: Boolean
         get() = prefs.getBoolean("numberRow", true)
         set(v) = prefs.edit().putBoolean("numberRow", v).apply()
