@@ -96,6 +96,7 @@ class KeyboardService : InputMethodService() {
     private fun refreshView() {
         view?.apply {
             mode = store.mode
+            splitVariant = store.splitVariant
             langLabel = store.language.short
             numberRow = store.numberRow
             keyScale = store.keyScale
@@ -203,6 +204,13 @@ class KeyboardService : InputMethodService() {
                 val modes = KbMode.entries
                 store.mode = modes[(modes.indexOf(store.mode) + 1) %
                     modes.size]
+            }
+            is KeyAction.SetSplitVariant -> {
+                val vars =
+                    id.zayi.keyboard.data.SplitVariant.entries
+                store.splitVariant = vars[action.index
+                    .coerceIn(vars.indices)]
+                store.mode = KbMode.SPLIT
             }
             KeyAction.CycleLanguage -> {
                 val langs = id.zayi.keyboard.data.KbLang.entries

@@ -18,3 +18,22 @@ borders >=3:1. Rendered proofs proofs/v101/ (16 screens,
 360px light+dark: settings, curved/split/left/right/normal,
 symbols, emoji, suggestion strip). Tests+lint pass PC,
 signed, secret scan 39 files clean.
+
+## 1.1.0 — 2026-12-08
+REA SwiftKey 9.13.21.4 + Gboard 18.6.8 APK bundles
+(REA-REFERENCE.md). Glide typing, clipboard panel, voice
+key, key preview/sound toggles, toolbar padding/no-clip,
+split halves normal key size centre gap empty, one-hand
+78% anchored + expand arrow + gentle curve. Proofs
+proofs/v110 light/dark. Commit f783d41, release digest
+sha256 4ddd1c7b matches local + desktop copy.
+
+## 1.1.1 — 2026-12-08
+
+True split: independent halves at edges, empty centre gap,
+shear + key rotation to thumbs, split space per half.
+Three variants from SwiftKey evidence: Thumb (24% gap, 7°),
+Docked (30%, 0°), Numpad (32%, 4°, centre number pad).
+Toolbar picker row + Settings picker. Proofs proofs/v111
+360dp + tablet, light/dark, each variant. Tests+lint pass
+PC, signed, secret scan clean.

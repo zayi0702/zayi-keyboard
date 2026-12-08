@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1 — 2026-12-08
+
+- True split keyboard: two independent halves at the screen
+  edges, clear empty centre gap, halves angled to thumbs.
+- Three split styles, tap the style name in the toolbar:
+  Thumb (angled), Docked (straight, wide gap), Numpad
+  (number pad in the centre).
+- Split space bar: one space key in each half.
+- Settings: split style picker under Layout.
+
 ## 1.1.0 — 2026-12-08
 
 - Refined design after SwiftKey and Gboard reference study:

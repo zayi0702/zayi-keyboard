@@ -47,10 +47,8 @@ fun arcOffset(mode: KbMode, x: Float): Float = when (mode) {
         val d = abs(x - 0.5f) * 2f
         -(d * d) * 0.55f
     }
-    KbMode.SPLIT -> {
-        val side = if (x < 0.5f) x * 2f else (1f - x) * 2f
-        -(side * side) * 0.35f
-    }
+    // Split uses per-half shear + key rotation in the view.
+    KbMode.SPLIT -> 0f
     // One-hand keeps a gentle curve, compact like FLKB.
     KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
         val d = abs(x - 0.5f) * 2f
@@ -66,8 +64,28 @@ fun boardSpan(mode: KbMode): Pair<Float, Float> = when (mode) {
     else -> 0f to 1f
 }
 
+/**
+ * True-split variants, from SwiftKey evidence (REA 2026-12-08):
+ * mode-switcher icons full/thumb/one-handed/float, dex enums
+ * SPLIT_DOCKED / SPLIT_FULLSCREEN, NUMPAD_THUMB_LAYOUT string,
+ * Microsoft docs: Thumb = split halves at screen edges,
+ * central numpad option for thumb layout. Own geometry.
+ */
+enum class SplitVariant(val label: String, val short: String,
+    val gap: Float, val angleDeg: Float) {
+    // Thumb: angled halves, clear empty centre gap.
+    THUMB("Thumb split", "Thumb", 0.24f, 7f),
+    // Docked: straight halves docked to edges, widest gap.
+    DOCKED("Docked split", "Docked", 0.30f, 0f),
+    // Numpad: angled halves, number pad fills the centre.
+    NUMPAD("Numpad split", "Numpad", 0.32f, 4f),
+}
+
+/** Half width fraction for a split variant. */
+fun splitHalf(v: SplitVariant): Float = (1f - v.gap) / 2f
+
 /** Centre gap fraction for split mode. */
-fun centreGap(mode: KbMode): Float = if (mode == KbMode.SPLIT) 0.16f else 0f
+fun centreGap(mode: KbMode): Float = if (mode == KbMode.SPLIT) 0.24f else 0f
 
 // ---------- learning dictionary ----------
 

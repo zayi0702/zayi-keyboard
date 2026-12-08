@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import id.zayi.keyboard.data.DictionarySync
 import id.zayi.keyboard.data.KbLang
 import id.zayi.keyboard.data.KbMode
+import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.Store
 import id.zayi.keyboard.data.UpdateChecker
 import id.zayi.keyboard.data.UpdateInfo
@@ -136,6 +137,9 @@ private fun SettingsScreen() {
     val store = remember { Store(context) }
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(store.mode) }
+    var splitVariant by remember {
+        mutableStateOf(store.splitVariant)
+    }
     var language by remember { mutableStateOf(store.language) }
     var numberRow by remember { mutableStateOf(store.numberRow) }
     var haptics by remember { mutableStateOf(store.haptics) }
@@ -281,6 +285,22 @@ private fun SettingsScreen() {
                         }
                     }
                 }
+                Text("Split style", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)) {
+                    SplitVariant.entries.forEach { v ->
+                        Chip(v.short, splitVariant == v) {
+                            splitVariant = v
+                            store.splitVariant = v
+                            mode = KbMode.SPLIT
+                            store.mode = KbMode.SPLIT
+                        }
+                    }
+                }
+                Text("Thumb: angled halves. Docked: straight " +
+                    "halves, wide gap. Numpad: number pad " +
+                    "in the centre.", color = House.Muted)
                 ToggleRow("Number row", "Numbers above the letters.",
                     numberRow) { numberRow = it; store.numberRow = it }
                 ToggleRow("Vibration", "Small buzz on each key.",

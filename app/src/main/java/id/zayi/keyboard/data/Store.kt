@@ -15,6 +15,13 @@ class Store(context: Context) {
         }.getOrDefault(KbMode.CURVED)
         set(v) = prefs.edit().putString("mode", v.name).apply()
 
+    var splitVariant: SplitVariant
+        get() = runCatching {
+            SplitVariant.valueOf(
+                prefs.getString("splitVariant", "THUMB")!!)
+        }.getOrDefault(SplitVariant.THUMB)
+        set(v) = prefs.edit().putString("splitVariant", v.name).apply()
+
     var language: KbLang
         get() = runCatching {
             KbLang.valueOf(prefs.getString("language", "MIXED")!!)

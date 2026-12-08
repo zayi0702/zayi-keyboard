@@ -5,7 +5,9 @@ import id.zayi.keyboard.data.KbMode
 import id.zayi.keyboard.data.LearnedDictionary
 import id.zayi.keyboard.data.arcOffset
 import id.zayi.keyboard.data.boardSpan
+import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.centreGap
+import id.zayi.keyboard.data.splitHalf
 import id.zayi.keyboard.data.editDistance
 import id.zayi.keyboard.data.lastWords
 import org.junit.Assert.assertEquals
@@ -22,7 +24,18 @@ class CoreLogicTest {
     }
 
     @Test fun splitGapAndOneHandSpan() {
-        assertTrue(centreGap(KbMode.SPLIT) > 0f)
+        assertTrue(centreGap(KbMode.SPLIT) >= 0.24f)
+        // Three true-split variants: gap + half geometry.
+        assertEquals(3, SplitVariant.entries.size)
+        for (v in SplitVariant.entries) {
+            assertTrue(v.gap >= 0.24f)
+            assertEquals(1f, splitHalf(v) * 2 + v.gap, 0.001f)
+            assertTrue(splitHalf(v) < 0.4f)
+        }
+        assertTrue(SplitVariant.THUMB.angleDeg > 0f)
+        assertEquals(0f, SplitVariant.DOCKED.angleDeg, 0.001f)
+        assertTrue(SplitVariant.NUMPAD.gap >
+            SplitVariant.THUMB.gap)
         assertEquals(0f, centreGap(KbMode.CURVED), 0.001f)
         assertEquals(0.22f, boardSpan(KbMode.ONE_RIGHT).first, 0.001f)
         assertEquals(0.78f, boardSpan(KbMode.ONE_LEFT).second, 0.001f)

@@ -20,8 +20,12 @@ import id.zayi.keyboard.data.SYMBOL2_ROWS
 import id.zayi.keyboard.data.EMOJI_ROWS
 import id.zayi.keyboard.data.arcOffset
 import id.zayi.keyboard.data.boardSpan
-import id.zayi.keyboard.data.centreGap
+import id.zayi.keyboard.data.SplitVariant
+import id.zayi.keyboard.data.splitHalf
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.tan
 
 sealed interface KeyAction {
     data class Text(val text: String) : KeyAction
@@ -33,6 +37,7 @@ sealed interface KeyAction {
     data class CursorMove(val delta: Int) : KeyAction
     data class Page(val page: KbPage) : KeyAction
     data object CycleMode : KeyAction
+    data class SetSplitVariant(val index: Int) : KeyAction
     data object CycleLanguage : KeyAction
     data object Hide : KeyAction
     data object OpenSettings : KeyAction
@@ -50,6 +55,7 @@ private data class Key(
     val rect: RectF,
     val alt: String = "",
     val special: Boolean = false,
+    val angle: Float = 0f,
 )
 
 /**
@@ -60,6 +66,7 @@ private data class Key(
 class KeyboardView(context: Context) : View(context) {
     var listener: ((KeyAction) -> Unit)? = null
     var mode: KbMode = KbMode.CURVED
+    var splitVariant: SplitVariant = SplitVariant.THUMB
     var page: KbPage = KbPage.LETTERS
     var shift: Int = 0 // 0 off, 1 once, 2 caps
     var numberRow: Boolean = true
@@ -72,6 +79,7 @@ class KeyboardView(context: Context) : View(context) {
     var clips: List<String> = emptyList()
 
     private var keys: List<Key> = emptyList()
+    private var toolbarHeightPx: Float = 0f
     private var pressed: Key? = null
     private var longPressKey: Key? = null
     private var altIndex: Int = 0
@@ -135,7 +143,9 @@ class KeyboardView(context: Context) : View(context) {
             KbPage.EMOJI -> 4
             KbPage.CLIPBOARD -> 4
         }
-        if (page == KbPage.LETTERS && numberRow) n++
+        if (page == KbPage.LETTERS && numberRow &&
+            !(mode == KbMode.SPLIT &&
+                splitVariant == SplitVariant.NUMPAD)) n++
         return n + 1 // bottom row
     }
 
@@ -143,14 +153,19 @@ class KeyboardView(context: Context) : View(context) {
         val w = MeasureSpec.getSize(widthSpec)
         val density = resources.displayMetrics.density
         val keyH = 52f * density * keyScale
-        val toolbarH = 44f * density
-        val h = (toolbarH + keyH * rowCount() + 8f * density).toInt()
+        val toolbarH = if (mode == KbMode.SPLIT) 78f * density
+            else 44f * density
+        val shearPad = if (mode == KbMode.SPLIT)
+            22f * density else 8f * density
+        val h = (toolbarH + keyH * rowCount() + shearPad).toInt()
         setMeasuredDimension(w, h)
     }
 
     private fun layoutKeys() {
         val density = resources.displayMetrics.density
-        val toolbarH = 44f * density
+        val toolbarH = if (mode == KbMode.SPLIT) 78f * density
+            else 44f * density
+        toolbarHeightPx = toolbarH
         val keyH = 52f * density * keyScale
         val gap = 2.5f * density
         val (spanL, spanR) = boardSpan(mode)
@@ -164,47 +179,102 @@ class KeyboardView(context: Context) : View(context) {
         // share the centre evenly.
         val pad = 6f * density
         val toolY = 5f * density
-        val toolH = toolbarH - 8f * density
         val iconW = 38f * density
         val hideR = width - pad
         val gearR = hideR - iconW - gap
         val voiceR = gearR - iconW - gap
         val clipR = voiceR - iconW - gap
-        val modeW = 62f * density
-        val langW = 52f * density
-        out += Key(mode.short, KeyAction.CycleMode,
-            RectF(pad, toolY, pad + modeW, toolY + toolH),
-            special = true)
-        out += Key(langLabel, KeyAction.CycleLanguage,
-            RectF(pad + modeW + gap, toolY,
-                pad + modeW + gap + langW, toolY + toolH),
-            special = true)
-        val sugL = pad + modeW + langW + gap * 3
-        val sugR = clipR - iconW - gap * 2
-        val sugW = (sugR - sugL) / 3f
-        for (i in 0 until 3) {
-            val label = suggestions.getOrNull(i).orEmpty()
-            if (label.isNotEmpty()) {
-                out += Key(label, KeyAction.Suggestion(i),
-                    RectF(sugL + sugW * i + gap, toolY,
-                        sugL + sugW * (i + 1) - gap, toolY + toolH),
-                    special = true)
+        if (mode == KbMode.SPLIT) {
+            // Split toolbar, two clean rows: suggestions +
+            // icons on top; mode / split-style picker /
+            // language segmented row below. Nothing clips.
+            val rowH = 34f * density
+            val sugL = pad
+            val sugR = clipR - iconW - gap * 2
+            val sugW = (sugR - sugL) / 3f
+            for (i in 0 until 3) {
+                val label = suggestions.getOrNull(i).orEmpty()
+                if (label.isNotEmpty()) {
+                    out += Key(label, KeyAction.Suggestion(i),
+                        RectF(sugL + sugW * i + gap, toolY,
+                            sugL + sugW * (i + 1) - gap,
+                            toolY + rowH), special = true)
+                }
             }
+            out += Key("📋", KeyAction.Page(
+                if (page == KbPage.CLIPBOARD) KbPage.LETTERS
+                else KbPage.CLIPBOARD),
+                RectF(clipR - iconW, toolY, clipR, toolY + rowH),
+                special = true)
+            out += Key("🎤", KeyAction.Voice,
+                RectF(voiceR - iconW, toolY, voiceR, toolY + rowH),
+                special = true)
+            out += Key("⚙", KeyAction.OpenSettings,
+                RectF(gearR - iconW, toolY, gearR, toolY + rowH),
+                special = true)
+            out += Key("⌄", KeyAction.Hide,
+                RectF(hideR - iconW, toolY, hideR, toolY + rowH),
+                special = true)
+            val pickY = toolY + rowH + gap * 2
+            val pickH = 32f * density
+            val segW = (width - pad * 2 - gap * 4) / 5f
+            val segs: List<Pair<String, KeyAction>> = listOf(
+                mode.short to KeyAction.CycleMode,
+                "Thumb" to KeyAction.SetSplitVariant(0),
+                "Docked" to KeyAction.SetSplitVariant(1),
+                "Numpad" to KeyAction.SetSplitVariant(2),
+                langLabel to KeyAction.CycleLanguage)
+            segs.forEachIndexed { i, (label, action) ->
+                val active = when (label) {
+                    "Thumb" -> splitVariant == SplitVariant.THUMB
+                    "Docked" -> splitVariant == SplitVariant.DOCKED
+                    "Numpad" -> splitVariant == SplitVariant.NUMPAD
+                    else -> false
+                }
+                out += Key(if (active) "● $label" else label,
+                    action,
+                    RectF(pad + i * (segW + gap), pickY,
+                        pad + (i + 1) * segW + i * gap,
+                        pickY + pickH), special = !active)
+            }
+        } else {
+            val toolH = toolbarH - 8f * density
+            val modeW = 62f * density
+            val langW = 52f * density
+            out += Key(mode.short, KeyAction.CycleMode,
+                RectF(pad, toolY, pad + modeW, toolY + toolH),
+                special = true)
+            out += Key(langLabel, KeyAction.CycleLanguage,
+                RectF(pad + modeW + gap, toolY,
+                    pad + modeW + gap + langW, toolY + toolH),
+                special = true)
+            val sugL = pad + modeW + langW + gap * 3
+            val sugR = clipR - iconW - gap * 2
+            val sugW = (sugR - sugL) / 3f
+            for (i in 0 until 3) {
+                val label = suggestions.getOrNull(i).orEmpty()
+                if (label.isNotEmpty()) {
+                    out += Key(label, KeyAction.Suggestion(i),
+                        RectF(sugL + sugW * i + gap, toolY,
+                            sugL + sugW * (i + 1) - gap,
+                            toolY + toolH), special = true)
+                }
+            }
+            out += Key("📋", KeyAction.Page(
+                if (page == KbPage.CLIPBOARD) KbPage.LETTERS
+                else KbPage.CLIPBOARD),
+                RectF(clipR - iconW, toolY, clipR, toolY + toolH),
+                special = true)
+            out += Key("🎤", KeyAction.Voice,
+                RectF(voiceR - iconW, toolY, voiceR, toolY + toolH),
+                special = true)
+            out += Key("⚙", KeyAction.OpenSettings,
+                RectF(gearR - iconW, toolY, gearR, toolY + toolH),
+                special = true)
+            out += Key("⌄", KeyAction.Hide,
+                RectF(hideR - iconW, toolY, hideR, toolY + toolH),
+                special = true)
         }
-        out += Key("📋", KeyAction.Page(
-            if (page == KbPage.CLIPBOARD) KbPage.LETTERS
-            else KbPage.CLIPBOARD),
-            RectF(clipR - iconW, toolY, clipR, toolY + toolH),
-            special = true)
-        out += Key("🎤", KeyAction.Voice,
-            RectF(voiceR - iconW, toolY, voiceR, toolY + toolH),
-            special = true)
-        out += Key("⚙", KeyAction.OpenSettings,
-            RectF(gearR - iconW, toolY, gearR, toolY + toolH),
-            special = true)
-        out += Key("⌄", KeyAction.Hide,
-            RectF(hideR - iconW, toolY, hideR, toolY + toolH),
-            special = true)
 
         // One-hand: expand arrow in the empty side strip.
         if (mode == KbMode.ONE_LEFT || mode == KbMode.ONE_RIGHT) {
@@ -229,39 +299,84 @@ class KeyboardView(context: Context) : View(context) {
                 val x0f = (unit / totalWeight).toFloat()
                 val x1f = ((unit + wgt) / totalWeight).toFloat()
                 unit += wgt
-                // Split: each half anchored to its side at
-                // normal key size; centre gap stays empty.
-                // Keys never stretch across the gap: a key is
-                // mapped inside its own half only.
-                val gapF = centreGap(mode)
+                // True split: two independent halves anchored
+                // to the left/right edges, clear empty centre
+                // gap, each half sheared + keys rotated toward
+                // its thumb. A key maps inside its own half
+                // only; nothing stretches across the gap.
                 val cx = (x0f + x1f) / 2f
-                // Side decided by key centre, so centre keys
-                // keep normal width inside their half.
-                fun mapX(f: Float): Float = if (gapF == 0f) f else {
-                    val half = (1f - gapF) / 2f
-                    if (cx < 0.5f) (f / 0.5f) * half
-                    else half + gapF + ((f - 0.5f) / 0.5f) * half
+                val isSplit = mode == KbMode.SPLIT &&
+                    page != KbPage.CLIPBOARD
+                var angle = 0f
+                var shear = 0f
+                val rect: RectF
+                if (isSplit) {
+                    val half = splitHalf(splitVariant)
+                    val leftSide = cx < 0.5f
+                    fun mapX(f: Float): Float = if (leftSide) {
+                        (f / 0.5f) * half
+                    } else {
+                        1f - half + ((f - 0.5f) / 0.5f) * half
+                    }
+                    angle = if (leftSide) splitVariant.angleDeg
+                        else -splitVariant.angleDeg
+                    // Shear: inner edge sits lower, outer edge
+                    // rises to the thumb (V shape, FLKB-style).
+                    val inner = if (leftSide) mapX(cx) / half
+                        else (1f - mapX(cx)) / half
+                    shear = inner * boardW * half *
+                        tan(Math.toRadians(
+                            splitVariant.angleDeg.toDouble())
+                            .toFloat())
+                    rect = RectF(
+                        boardL + boardW * mapX(x0f) + gap,
+                        yBase + shear + gap,
+                        boardL + boardW * mapX(x1f) - gap,
+                        yBase + shear + keyH - gap,
+                    )
+                } else {
+                    val arc = arcOffset(mode, cx) * keyH
+                    rect = RectF(
+                        boardL + boardW * x0f + gap,
+                        yBase + arc + gap,
+                        boardL + boardW * x1f - gap,
+                        yBase + arc + keyH - gap,
+                    )
                 }
-                val arc = arcOffset(mode, cx) * keyH
-                val rect = RectF(
-                    boardL + boardW * mapX(x0f) + gap,
-                    yBase + arc + gap,
-                    boardL + boardW * mapX(x1f) - gap,
-                    yBase + arc + keyH - gap,
-                )
                 val alt = if (label.length == 1) {
                     LONG_PRESS[label.lowercase()[0]].orEmpty()
                 } else ""
                 out += Key(label, action, rect, alt,
                     special = action !is KeyAction.Text &&
-                        action !is KeyAction.Space)
+                        action !is KeyAction.Space,
+                    angle = angle)
+            }
+        }
+        // Numpad variant: number pad fills the centre gap.
+        if (mode == KbMode.SPLIT &&
+            splitVariant == SplitVariant.NUMPAD &&
+            page == KbPage.LETTERS) {
+            val half = splitHalf(splitVariant)
+            val padL = boardL + boardW * half + gap * 2
+            val padR = boardL + boardW * (1f - half) - gap * 2
+            val colW = (padR - padL) / 3f
+            val padRows = listOf("789", "456", "123", "0.,")
+            padRows.forEachIndexed { r, row ->
+                row.forEachIndexed { c, ch ->
+                    val y = toolbarH + r * keyH
+                    out += Key(ch.toString(),
+                        KeyAction.Text(ch.toString()),
+                        RectF(padL + c * colW + gap, y + gap,
+                            padL + (c + 1) * colW - gap,
+                            y + keyH - gap))
+                }
             }
         }
         keys = out
     }
 
     private fun weightOf(action: KeyAction): Double = when (action) {
-        is KeyAction.Space -> 4.2
+        is KeyAction.Space -> if (mode == KbMode.SPLIT) 2.1 else 4.2
         KeyAction.Shift, KeyAction.Delete -> 1.5
         KeyAction.Enter -> 1.8
         is KeyAction.Page -> 1.4
@@ -273,8 +388,12 @@ class KeyboardView(context: Context) : View(context) {
         when (page) {
             KbPage.CLIPBOARD -> { /* rows built below */ }
             KbPage.LETTERS -> {
-                if (numberRow) rows += NUMBER_ROW.map {
-                    it.toString() to KeyAction.Text(it.toString())
+                if (numberRow && !(mode == KbMode.SPLIT &&
+                    splitVariant == SplitVariant.NUMPAD)) {
+                    rows += NUMBER_ROW.map {
+                        it.toString() to
+                            KeyAction.Text(it.toString())
+                    }
                 }
                 LETTER_ROWS.forEachIndexed { i, row ->
                     val keysRow = row.map { ch ->
@@ -362,7 +481,13 @@ class KeyboardView(context: Context) : View(context) {
         bottom += "😊" to KeyAction.Page(
             if (page == KbPage.EMOJI) KbPage.LETTERS else KbPage.EMOJI)
         bottom += "," to KeyAction.Text(",")
-        bottom += "space" to KeyAction.Space
+        if (mode == KbMode.SPLIT) {
+            // Split space: one space key per half.
+            bottom += "space" to KeyAction.Space
+            bottom += "space" to KeyAction.Space
+        } else {
+            bottom += "space" to KeyAction.Space
+        }
         bottom += "." to KeyAction.Text(".")
         bottom += enterLabel to KeyAction.Enter
         rows += bottom
@@ -375,6 +500,12 @@ class KeyboardView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
         val density = resources.displayMetrics.density
         for (key in keys) {
+            val rotated = key.angle != 0f
+            if (rotated) {
+                canvas.save()
+                canvas.rotate(key.angle, key.rect.centerX(),
+                    key.rect.centerY())
+            }
             val paint = when {
                 key == pressed -> pressedPaint
                 key.special -> specialPaint
@@ -386,7 +517,7 @@ class KeyboardView(context: Context) : View(context) {
                 canvas.drawRoundRect(key.rect, 10f * density,
                     10f * density, borderPaint)
             }
-            val isToolbar = key.rect.top < 44f * density
+            val isToolbar = key.rect.top < toolbarHeightPx
             textPaint.textSize = when {
                 isToolbar && key.label.length > 6 -> 11f * density
                 isToolbar -> 13f * density
@@ -404,6 +535,7 @@ class KeyboardView(context: Context) : View(context) {
                     key.rect.right - 9f * density,
                     key.rect.top + 12f * density, smallPaint)
             }
+            if (rotated) canvas.restore()
         }
         // Glide trail.
         if (trail.size > 1) {
@@ -418,7 +550,7 @@ class KeyboardView(context: Context) : View(context) {
         pressed?.let { key ->
             if (keyPreview && !gliding && longPressKey == null &&
                 key.label.length == 1 &&
-                key.rect.top >= 44f * density) {
+                key.rect.top >= toolbarHeightPx) {
                 val pw = key.rect.width() * 1.35f
                 val ph = 58f * density
                 val left = (key.rect.centerX() - pw / 2f)
@@ -461,7 +593,22 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun keyAt(x: Float, y: Float): Key? =
-        keys.lastOrNull { it.rect.contains(x, y) }
+        keys.lastOrNull { key ->
+            if (key.angle == 0f) {
+                key.rect.contains(x, y)
+            } else {
+                val rad = Math.toRadians(-key.angle.toDouble())
+                val dx = x - key.rect.centerX()
+                val dy = y - key.rect.centerY()
+                val rx = key.rect.centerX() +
+                    dx * cos(rad).toFloat() -
+                    dy * sin(rad).toFloat()
+                val ry = key.rect.centerY() +
+                    dx * sin(rad).toFloat() +
+                    dy * cos(rad).toFloat()
+                key.rect.contains(rx, ry)
+            }
+        }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val density = resources.displayMetrics.density
