@@ -22,6 +22,7 @@ import id.zayi.keyboard.data.arcOffset
 import id.zayi.keyboard.data.boardSpan
 import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.splitHalf
+import id.zayi.keyboard.data.splitMapX
 import id.zayi.keyboard.data.KEY_H_DP
 import id.zayi.keyboard.data.ToolbarKind
 import id.zayi.keyboard.data.arcHeadroomDp
@@ -167,16 +168,19 @@ class KeyboardView(context: Context) : View(context) {
         val head = arcHeadroomDp(mode, keyHdp)
         val bottomPad = if (mode == KbMode.SPLIT)
             splitBottomPadDp(w / density, splitVariant) else 4f
+        val (mSpanL, mSpanR) = boardSpan(mode)
         val hDp = toolbarHeightDp(mode, splitVariant,
-            w / density) + head + keyHdp * rowCount() +
+            w / density * (mSpanR - mSpanL)) + head +
+            keyHdp * rowCount() +
             bottomPad
         setMeasuredDimension(w, (hDp * density).toInt())
     }
 
     private fun layoutKeys() {
         val density = resources.displayMetrics.density
+        val (spanL0, spanR0) = boardSpan(mode)
         val toolbarH = toolbarHeightDp(mode, splitVariant,
-            width / density) * density
+            width / density * (spanR0 - spanL0)) * density
         toolbarHeightPx = toolbarH
         val keyH = KEY_H_DP * density * keyScale
         val headPx = arcHeadroomDp(mode, KEY_H_DP * keyScale) *
@@ -194,8 +198,9 @@ class KeyboardView(context: Context) : View(context) {
         // / icons. Geometry is pure + unit-tested (Logic.kt):
         // chips never overlap each other or the key rows.
         val pad = 6f * density
-        for (chip in toolbarChips(width / density, mode,
-            splitVariant, langLabel, suggestions)) {
+        for (chip in toolbarChips(boardW / density, mode,
+            splitVariant, langLabel, suggestions,
+            leftDp = boardL / density)) {
             val action = when (chip.kind) {
                 ToolbarKind.SUGGESTION ->
                     KeyAction.Suggestion(chip.index)
@@ -232,11 +237,11 @@ class KeyboardView(context: Context) : View(context) {
 
         val rows: List<List<Pair<String, KeyAction>>> = buildRows()
         rows.forEachIndexed { rowIdx, row ->
-            val totalWeight = row.sumOf { weightOf(it.second) }
+            val totalWeight = row.sumOf { weightOf(it.first, it.second) }
             var unit = 0.0
             val yBase = toolbarH + headPx + rowIdx * keyH
             for ((label, action) in row) {
-                val wgt = weightOf(action)
+                val wgt = weightOf(label, action)
                 val x0f = (unit / totalWeight).toFloat()
                 val x1f = ((unit + wgt) / totalWeight).toFloat()
                 unit += wgt
@@ -254,11 +259,8 @@ class KeyboardView(context: Context) : View(context) {
                 if (isSplit) {
                     val half = splitHalf(splitVariant)
                     val leftSide = cx < 0.5f
-                    fun mapX(f: Float): Float = if (leftSide) {
-                        (f / 0.5f) * half
-                    } else {
-                        1f - half + ((f - 0.5f) / 0.5f) * half
-                    }
+                    fun mapX(f: Float): Float =
+                        splitMapX(f, leftSide, half)
                     angle = if (leftSide) splitVariant.angleDeg
                         else -splitVariant.angleDeg
                     // Shear: inner edge sits lower, outer edge
@@ -298,13 +300,16 @@ class KeyboardView(context: Context) : View(context) {
             splitVariant == SplitVariant.NUMPAD &&
             page == KbPage.LETTERS) {
             val half = splitHalf(splitVariant)
-            val padL = boardL + boardW * half + gap * 2
-            val padR = boardL + boardW * (1f - half) - gap * 2
+            // Inset past rotated half-key corners so the pad
+            // never overlaps g/v/space (v1.1.4 Realme).
+            val padL = boardL + boardW * half + 7f * density
+            val padR = boardL + boardW * (1f - half) -
+                7f * density
             val colW = (padR - padL) / 3f
             val padRows = listOf("789", "456", "123", "0.,")
             padRows.forEachIndexed { r, row ->
                 row.forEachIndexed { c, ch ->
-                    val y = toolbarH + r * keyH
+                    val y = toolbarH + headPx + r * keyH
                     out += Key(ch.toString(),
                         KeyAction.Text(ch.toString()),
                         RectF(padL + c * colW + gap, y + gap,
@@ -316,12 +321,29 @@ class KeyboardView(context: Context) : View(context) {
         keys = out
     }
 
-    private fun weightOf(action: KeyAction): Double = when (action) {
-        is KeyAction.Space -> if (mode == KbMode.SPLIT) 2.1 else 4.2
-        KeyAction.Shift, KeyAction.Delete -> 1.5
-        KeyAction.Enter -> 1.8
-        is KeyAction.Page -> 1.4
-        else -> 1.0
+    private fun weightOf(label: String,
+        action: KeyAction): Double {
+        // Split rows weighted so each half totals exactly
+        // half the row: g/v/space never cross into the gap.
+        if (mode == KbMode.SPLIT) return when {
+            action is KeyAction.Space -> 2.0
+            action == KeyAction.Shift -> 1.0
+            action == KeyAction.Delete ->
+                if (page == KbPage.LETTERS) 2.0 else 1.5
+            action == KeyAction.Enter -> 2.2
+            label in listOf("h", "j", "k", "l",
+                "H", "J", "K", "L") -> 1.25
+            label == "," || label == "." -> 0.8
+            action is KeyAction.Page -> 1.2
+            else -> 1.0
+        }
+        return when (action) {
+            is KeyAction.Space -> 4.2
+            KeyAction.Shift, KeyAction.Delete -> 1.5
+            KeyAction.Enter -> 1.8
+            is KeyAction.Page -> 1.4
+            else -> 1.0
+        }
     }
 
     private fun buildRows(): List<List<Pair<String, KeyAction>>> {

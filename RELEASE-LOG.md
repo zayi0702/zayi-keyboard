@@ -57,3 +57,14 @@ follows split shear/half angles, centre chip flat. Zero
 rotated overlap (SAT) all modes, suggestion chips 112x48dp.
 Proofs proofs/v113 arc-overlay measured table. Tests+lint
 pass PC, signed same key, secret scan 40 files clean.
+
+## 1.1.4 — 2026-12-08
+
+Realme real-device defect fixes: split rows reweighted so
+each half totals half the row (g/v/space never cross into
+centre gap), splitMapX clamp, numpad pad inset 7dp inside
+gap — pad/key overlaps 0. One-hand toolbar+suggestions
+constrained to 78% compact span anchored side. Empty
+suggestion chip hidden under 3 candidates. Proofs
+proofs/v114. Tests+lint pass PC, signed same key, secret
+scan 40 files clean.

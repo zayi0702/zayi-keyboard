@@ -251,7 +251,11 @@ fun toolbarChips(
     variant: SplitVariant,
     langLabel: String,
     suggestions: List<String>,
+    leftDp: Float = 0f,
 ): List<ChipRect> {
+    // widthDp = board span width; leftDp = span left edge.
+    // One-hand toolbar/suggestions stay inside the compact
+    // keyboard span, anchored to its side (v1.1.4 Realme).
     val pad = 6f
     val sep = 6f
     val maxDip = toolbarMaxDipDp(mode, variant, widthDp)
@@ -262,8 +266,10 @@ fun toolbarChips(
     val sugW = (widthDp - pad * 2 - sep * 2) / 3f
     for (slot in 0 until 3) {
         val idx = order[slot]
-        val left = pad + slot * (sugW + sep)
-        val cx = (left + sugW / 2f) / widthDp
+        // Hide empty chip when fewer than 3 candidates.
+        if (suggestions.getOrNull(idx).isNullOrEmpty()) continue
+        val left = leftDp + pad + slot * (sugW + sep)
+        val cx = (left - leftDp + sugW / 2f) / widthDp
         // Chip centre sits on the arc; top is centre-based so
         // rotation pivots on the arc point.
         val top = 4f +
@@ -295,10 +301,10 @@ fun toolbarChips(
     segs += Seg(ToolbarKind.HIDE, "⌄", 1f)
     val avail = widthDp - pad * 2 - sep * (segs.size - 1)
     val unit = avail / segs.sumOf { it.weight.toDouble() }.toFloat()
-    var x = pad
+    var x = leftDp + pad
     for (seg in segs) {
         val w = unit * seg.weight
-        val cx = (x + w / 2f) / widthDp
+        val cx = (x - leftDp + w / 2f) / widthDp
         val rowGap = if (maxDip > 0f) 16f else 6f
         val rowTop = 4f + maxDip + SUGGESTION_CHIP_H_DP + rowGap
         val top = rowTop - maxDip +
@@ -338,6 +344,14 @@ enum class SplitVariant(val label: String, val short: String,
 
 /** Half width fraction for a split variant. */
 fun splitHalf(v: SplitVariant): Float = (1f - v.gap) / 2f
+
+/** Map a row fraction into its split half, clamped so a
+ * key crossing the centre (g/v/space on odd rows) can never
+ * extend into the centre gap / numpad (v1.1.4 Realme). */
+fun splitMapX(f: Float, leftSide: Boolean, half: Float): Float =
+    if (leftSide) ((f / 0.5f) * half).coerceIn(0f, half)
+    else (1f - half + ((f - 0.5f) / 0.5f) * half)
+        .coerceIn(1f - half, 1f)
 
 /** Centre gap fraction for split mode. */
 fun centreGap(mode: KbMode): Float = if (mode == KbMode.SPLIT) 0.24f else 0f

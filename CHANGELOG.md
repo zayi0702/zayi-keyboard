@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.4 — 2026-12-08
+
+- Split Numpad pad no longer overlaps g, v, or space keys.
+- One-hand toolbar and suggestions stay inside the compact
+  keyboard, anchored to its side.
+- Empty suggestion chip hidden when fewer than three words.
+
 ## 1.1.3 — 2026-12-08
 
 - Toolbar truly curves like the keyboard: suggestion and

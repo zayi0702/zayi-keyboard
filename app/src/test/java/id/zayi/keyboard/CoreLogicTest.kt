@@ -8,6 +8,7 @@ import id.zayi.keyboard.data.boardSpan
 import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.centreGap
 import id.zayi.keyboard.data.splitHalf
+import id.zayi.keyboard.data.splitMapX
 import id.zayi.keyboard.data.KEY_H_DP
 import id.zayi.keyboard.data.SUGGESTION_CHIP_H_DP
 import id.zayi.keyboard.data.toolbarHeightDp
@@ -247,6 +248,34 @@ class CoreLogicTest {
                 assertTrue((chip.top + chip.bottom) / 2f > sugCy)
             }
         }
+    }
+
+    @Test fun realmeV114Fixes() {
+        // Numpad: crossing keys clamp inside their half.
+        val half = splitHalf(SplitVariant.NUMPAD)
+        assertTrue(splitMapX(0.54f, true, half) <= half)
+        assertTrue(splitMapX(0.45f, false, half) >= 1f - half)
+        assertEquals(half, splitMapX(0.5f, true, half), 0.001f)
+        // One-hand toolbar inside compact span, anchored.
+        val spanW = 360f * 0.78f
+        val left = toolbarChips(spanW, KbMode.ONE_LEFT,
+            SplitVariant.THUMB, "EN+ID", listOf("a", "b"),
+            leftDp = 0f)
+        assertTrue(left.all { it.bounds().right <= spanW + 8f })
+        val right = toolbarChips(spanW, KbMode.ONE_RIGHT,
+            SplitVariant.THUMB, "EN+ID", listOf("a", "b"),
+            leftDp = 360f * 0.22f)
+        assertTrue(right.all {
+            it.bounds().left >= 360f * 0.22f - 8f })
+        // Empty third chip hidden with 2 candidates.
+        assertEquals(2, left.count {
+            it.kind == ToolbarKind.SUGGESTION })
+        assertEquals(1, toolbarChips(360f, KbMode.NORMAL,
+            SplitVariant.THUMB, "EN", listOf("only")).count {
+            it.kind == ToolbarKind.SUGGESTION })
+        assertEquals(0, toolbarChips(360f, KbMode.NORMAL,
+            SplitVariant.THUMB, "EN", emptyList()).count {
+            it.kind == ToolbarKind.SUGGESTION })
     }
 
     @Test fun mirrorUpdateInfoReaderParity() {
