@@ -11,6 +11,11 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import id.zayi.keyboard.data.KbMode
+import id.zayi.keyboard.data.KbTheme
+import id.zayi.keyboard.data.KeyShape
+import id.zayi.keyboard.data.SuggestionShape
+import id.zayi.keyboard.data.ToolbarStyle
+import android.graphics.Path
 import id.zayi.keyboard.data.KbPage
 import id.zayi.keyboard.data.LETTER_ROWS
 import id.zayi.keyboard.data.LONG_PRESS
@@ -65,6 +70,7 @@ private data class Key(
     val special: Boolean = false,
     val angle: Float = 0f,
     val highlight: Boolean = false,
+    val isSuggestion: Boolean = false,
 )
 
 /**
@@ -86,6 +92,12 @@ class KeyboardView(context: Context) : View(context) {
     var keyPreview: Boolean = true
     var glideEnabled: Boolean = true
     var clips: List<String> = emptyList()
+    var theme: KbTheme = KbTheme.SYSTEM
+    var keyShape: KeyShape = KeyShape.ROUNDED
+    var suggestionShape: SuggestionShape = SuggestionShape.PILL
+    var toolbarStyle: ToolbarStyle = ToolbarStyle.PILL
+    var keyBorders: Boolean = true
+    var fontScale: Float = 1f
 
     private var keys: List<Key> = emptyList()
     private var toolbarHeightPx: Float = 0f
@@ -106,45 +118,82 @@ class KeyboardView(context: Context) : View(context) {
     // Palette follows system night mode. Measured WCAG pairs:
     // dark key text 11.47:1, alt hint 7.38:1, pressed 6.55:1;
     // light key text 15.78:1, alt hint 7.24:1, pressed 6.41:1.
-    private val dark = (context.resources.configuration.uiMode and
-        Configuration.UI_MODE_NIGHT_MASK) ==
-        Configuration.UI_MODE_NIGHT_YES
-    private fun paint(r: Int, g: Int, b: Int) =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(r, g, b) }
-    private val bg = if (dark) paint(20, 22, 26) else paint(232, 224, 208)
-    private val keyPaint = if (dark) paint(44, 49, 58)
-        else paint(255, 253, 248)
-    private val specialPaint = if (dark) paint(28, 31, 37)
-        else paint(226, 215, 194)
-    private val pressedPaint = if (dark) paint(208, 138, 78)
-        else paint(138, 75, 31)
-    private val keyText = if (dark) Color.rgb(242, 240, 235)
-        else Color.rgb(36, 33, 28)
-    private val pressedText = if (dark) Color.rgb(26, 18, 8)
-        else Color.rgb(255, 248, 238)
+    private val systemDark =
+        (context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    private fun paint() = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bg = paint()
+    private val keyPaint = paint()
+    private val specialPaint = paint()
+    private val pressedPaint = paint()
+    private var keyText = Color.rgb(242, 240, 235)
+    private var pressedText = Color.rgb(26, 18, 8)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = keyText
         textAlign = Paint.Align.CENTER
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f
-        color = if (dark) Color.rgb(58, 64, 74)
-            else Color.rgb(214, 200, 174)
     }
     private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = if (dark) Color.rgb(208, 138, 78)
-            else Color.rgb(138, 75, 31)
         alpha = 170
     }
     private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (dark) Color.rgb(201, 194, 180)
-            else Color.rgb(92, 85, 74)
         textAlign = Paint.Align.CENTER
     }
+
+    /** Theme palettes. Text pairs keep >=4.5:1 contrast. */
+    private fun applyPalette() {
+        // bg, key, special, accent, text, onAccent, border, muted
+        val c = when (theme) {
+            KbTheme.LIGHT -> listOf(
+                Triple(232,224,208), Triple(255,253,248),
+                Triple(226,215,194), Triple(138,75,31),
+                Triple(36,33,28), Triple(255,248,238),
+                Triple(214,200,174), Triple(92,85,74))
+            KbTheme.OCEAN -> listOf(
+                Triple(10,25,47), Triple(27,52,84),
+                Triple(16,38,64), Triple(56,189,248),
+                Triple(240,249,255), Triple(8,47,73),
+                Triple(51,85,124), Triple(186,230,253))
+            KbTheme.FOREST -> listOf(
+                Triple(16,32,24), Triple(34,56,42),
+                Triple(24,44,32), Triple(74,222,128),
+                Triple(240,253,244), Triple(20,83,45),
+                Triple(52,84,62), Triple(187,247,208))
+            KbTheme.SUNSET -> listOf(
+                Triple(38,20,32), Triple(66,36,54),
+                Triple(50,28,42), Triple(251,146,60),
+                Triple(255,247,237), Triple(67,20,7),
+                Triple(96,56,76), Triple(254,215,170))
+            KbTheme.DARK -> darkPalette()
+            KbTheme.SYSTEM -> if (systemDark) darkPalette()
+                else applyPaletteLight()
+        }
+        fun col(t: Triple<Int,Int,Int>) =
+            Color.rgb(t.first, t.second, t.third)
+        bg.color = col(c[0]); keyPaint.color = col(c[1])
+        specialPaint.color = col(c[2])
+        pressedPaint.color = col(c[3])
+        keyText = col(c[4]); pressedText = col(c[5])
+        borderPaint.color = col(c[6])
+        smallPaint.color = col(c[7])
+        trailPaint.color = col(c[3])
+    }
+    private fun darkPalette() = listOf(
+        Triple(20,22,26), Triple(44,49,58),
+        Triple(28,31,37), Triple(208,138,78),
+        Triple(242,240,235), Triple(26,18,8),
+        Triple(58,64,74), Triple(201,194,180))
+    private fun applyPaletteLight() = listOf(
+        Triple(232,224,208), Triple(255,253,248),
+        Triple(226,215,194), Triple(138,75,31),
+        Triple(36,33,28), Triple(255,248,238),
+        Triple(214,200,174), Triple(92,85,74))
 
     private fun rowCount(): Int {
         var n = when (page) {
@@ -218,6 +267,7 @@ class KeyboardView(context: Context) : View(context) {
                 RectF(chip.left * density, chip.top * density,
                     chip.right * density, chip.bottom * density),
                 special = true, highlight = chip.highlighted,
+                isSuggestion = chip.kind == ToolbarKind.SUGGESTION,
                 angle = chip.angleDeg)
         }
 
@@ -471,6 +521,7 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        applyPalette()
         layoutKeys()
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
         val density = resources.displayMetrics.density
@@ -486,14 +537,30 @@ class KeyboardView(context: Context) : View(context) {
                 key.special -> specialPaint
                 else -> keyPaint
             }
-            canvas.drawRoundRect(key.rect, 10f * density,
-                10f * density, paint)
-            if (key != pressed) {
-                canvas.drawRoundRect(key.rect, 10f * density,
-                    10f * density, borderPaint)
-            }
+            // Shapes follow the curve (Zen: ellipse or
+            // trapezium, just make it look good). Suggestion
+            // and toolbar chips default to ellipse pills;
+            // key shape is a Settings > Look choice.
             val isToolbar = keys.indexOf(key) < toolbarKeyCount
-            textPaint.textSize = when {
+            val shape = when {
+                key.isSuggestion -> when (suggestionShape) {
+                    SuggestionShape.PILL -> KeyShape.ELLIPSE
+                    SuggestionShape.ROUNDED -> KeyShape.ROUNDED
+                    SuggestionShape.TRAPEZIUM ->
+                        KeyShape.TRAPEZIUM
+                }
+                isToolbar -> when (toolbarStyle) {
+                    ToolbarStyle.PILL -> KeyShape.ELLIPSE
+                    ToolbarStyle.FLAT -> KeyShape.FLAT
+                }
+                else -> keyShape
+            }
+            drawKeyShape(canvas, key.rect, shape, paint)
+            if (key != pressed && keyBorders &&
+                shape != KeyShape.FLAT) {
+                drawKeyShape(canvas, key.rect, shape, borderPaint)
+            }
+            textPaint.textSize = fontScale * when {
                 isToolbar && key.rect.height() >= 48f * density ->
                     16f * density
                 isToolbar -> 13f * density
@@ -574,6 +641,34 @@ class KeyboardView(context: Context) : View(context) {
                     (textPaint.descent() + textPaint.ascent()) / 2f
                 canvas.drawText(alt, rect.centerX(), ty, textPaint)
                 left += pw
+            }
+        }
+    }
+
+    private fun drawKeyShape(canvas: Canvas, rect: RectF,
+        shape: KeyShape, paint: Paint) {
+        val density = resources.displayMetrics.density
+        when (shape) {
+            KeyShape.ROUNDED -> canvas.drawRoundRect(rect,
+                10f * density, 10f * density, paint)
+            KeyShape.ELLIPSE -> {
+                val r = rect.height() / 2f
+                canvas.drawRoundRect(rect, r, r, paint)
+            }
+            KeyShape.FLAT -> canvas.drawRoundRect(rect,
+                2f * density, 2f * density, paint)
+            KeyShape.TRAPEZIUM -> {
+                // Wedge segment along the arc: top edge
+                // narrower than bottom edge.
+                val inset = rect.width() * 0.14f
+                val path = Path().apply {
+                    moveTo(rect.left + inset, rect.top)
+                    lineTo(rect.right - inset, rect.top)
+                    lineTo(rect.right, rect.bottom)
+                    lineTo(rect.left, rect.bottom)
+                    close()
+                }
+                canvas.drawPath(path, paint)
             }
         }
     }

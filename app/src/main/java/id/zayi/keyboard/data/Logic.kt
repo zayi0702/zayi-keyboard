@@ -13,6 +13,23 @@ enum class KbMode(val label: String, val short: String) {
 
 enum class KbPage { LETTERS, SYMBOLS, SYMBOLS2, EMOJI, CLIPBOARD }
 
+/** Visual options (REA Gboard/SwiftKey: many themes/shapes).
+ * Plain picker in Settings > Look, with live preview. */
+enum class KbTheme(val label: String) {
+    SYSTEM("System"), LIGHT("Light"), DARK("Dark"),
+    OCEAN("Ocean"), FOREST("Forest"), SUNSET("Sunset"),
+}
+enum class KeyShape(val label: String) {
+    ROUNDED("Rounded"), ELLIPSE("Ellipse"),
+    TRAPEZIUM("Trapezium"), FLAT("Flat"),
+}
+enum class SuggestionShape(val label: String) {
+    PILL("Pill"), ROUNDED("Rounded"), TRAPEZIUM("Trapezium"),
+}
+enum class ToolbarStyle(val label: String) {
+    PILL("Pill"), FLAT("Flat"),
+}
+
 /** Dictionary language for suggestions and autocorrect. */
 enum class KbLang(val label: String, val short: String) {
     ENGLISH("English", "EN"),
@@ -420,12 +437,36 @@ fun centreGap(mode: KbMode): Float = if (mode == KbMode.SPLIT) 0.24f else 0f
  */
 class LearnedDictionary {
     val words = mutableMapOf<String, Int>()
+    /** Language tag per learned word (v1.2.0: suggestions
+     * must match the selected language; Zen 2026-12-08). */
+    val wordLang = mutableMapOf<String, KbLang>()
     val pairs = mutableMapOf<String, MutableMap<String, Int>>()
 
-    fun learnWord(word: String, prev: String?) {
+    /** Strict language match: tagged words only in their
+     * language; untagged legacy words only when they are
+     * exclusive to that language's seed list. Mixed = all. */
+    fun matchesLang(word: String, lang: KbLang): Boolean {
+        if (lang == KbLang.MIXED) return true
+        val tag = wordLang[word]
+        if (tag != null) return tag == lang || tag == KbLang.MIXED
+        val inEn = word in SEED_EN_LIST
+        val inId = word in SEED_ID_LIST
+        return if (lang == KbLang.ENGLISH) inEn && !inId
+            else inId && !inEn
+    }
+
+    fun learnWord(word: String, prev: String?,
+        lang: KbLang = KbLang.MIXED) {
         val w = word.lowercase().trim()
         if (w.length < 2 || !w.all { it.isLetter() || it == '\'' }) return
         words[w] = (words[w] ?: 0) + 1
+        if (lang != KbLang.MIXED) wordLang[w] = lang
+        else if (w !in wordLang) {
+            val inEn = w in SEED_EN_LIST
+            val inId = w in SEED_ID_LIST
+            if (inEn && !inId) wordLang[w] = KbLang.ENGLISH
+            if (inId && !inEn) wordLang[w] = KbLang.INDONESIAN
+        }
         val p = prev?.lowercase()?.trim().orEmpty()
         if (p.isNotEmpty()) {
             val m = pairs.getOrPut(p) { mutableMapOf() }
@@ -434,31 +475,43 @@ class LearnedDictionary {
         // Keep the store bounded: drop rarest when huge.
         if (words.size > 20000) {
             words.entries.sortedBy { it.value }.take(2000)
-                .forEach { words.remove(it.key) }
+                .forEach { words.remove(it.key)
+                    wordLang.remove(it.key) }
         }
     }
 
     fun completions(prefix: String, limit: Int = 3,
-        lang: KbLang = KbLang.MIXED): List<String> {
+        lang: KbLang = KbLang.MIXED,
+        sentenceStart: Boolean = false): List<String> {
         val p = prefix.lowercase()
         if (p.isEmpty()) return emptyList()
         val learned = words.entries
-            .filter { it.key.startsWith(p) && it.key != p }
+            .filter { it.key.startsWith(p) && it.key != p &&
+                matchesLang(it.key, lang) }
             .sortedByDescending { it.value }
             .map { it.key }
         val seed = seedWords(lang).filter { it.startsWith(p) && it != p }
-        return (learned + seed).distinct().take(limit)
+        val grammar = grammarFix(p, lang)?.let { listOf(it) }
+            .orEmpty()
+        val out = (grammar + learned + seed).distinct()
+            .take(limit)
+        return if (sentenceStart) out.map {
+            it.replaceFirstChar { c -> c.uppercaseChar() }
+        } else out
     }
 
     fun nextWords(prev: String, limit: Int = 3,
         lang: KbLang = KbLang.MIXED): List<String> {
         val p = prev.lowercase().trim()
         val fromPairs = pairs[p]?.entries
+            ?.filter { matchesLang(it.key, lang) }
             ?.sortedByDescending { it.value }?.map { it.key }
             .orEmpty()
         val common = COMMON_NEXT[p].orEmpty()
             .filter { it in seedWords(lang) }
-        return (fromPairs + common).distinct().take(limit)
+        val grammar = grammarNext(p, lang)
+        return (fromPairs + grammar + common).distinct()
+            .take(limit)
     }
 
     /** Best autocorrect candidate, or null to keep as typed. */
@@ -468,7 +521,8 @@ class LearnedDictionary {
         if (w.length < 3) return null
         val seeds = seedWords(lang)
         if (words.containsKey(w) || w in seeds) return null
-        val pool = (words.keys + seeds).distinct()
+        val pool = (words.keys.filter {
+            matchesLang(it, lang) } + seeds).distinct()
         var best: String? = null
         var bestScore = Int.MAX_VALUE
         for (cand in pool) {
@@ -502,7 +556,8 @@ class LearnedDictionary {
             return i == word.length
         }
         val seeds = seedWords(lang)
-        val pool = (words.keys + seeds).distinct()
+        val pool = (words.keys.filter {
+            matchesLang(it, lang) } + seeds).distinct()
         return pool.filter { w ->
             w.length >= 2 && w.first() == p.first() &&
                 w.last() == p.last() && subseq(w)
@@ -514,16 +569,20 @@ class LearnedDictionary {
 
     fun deleteWord(word: String) {
         words.remove(word.lowercase())
+        wordLang.remove(word.lowercase())
         pairs.values.forEach { it.remove(word.lowercase()) }
         pairs.remove(word.lowercase())
     }
 
-    fun clear() { words.clear(); pairs.clear() }
+    fun clear() { words.clear(); wordLang.clear()
+        pairs.clear() }
 
     fun exportText(): String = buildString {
         appendLine("# Zayi Keyboard learned words")
         words.entries.sortedByDescending { it.value }
-            .forEach { appendLine("w\t${it.key}\t${it.value}") }
+            .forEach { appendLine("w\t${it.key}\t${it.value}" +
+                (wordLang[it.key]?.let { l -> "\t${l.name}" }
+                    .orEmpty())) }
         pairs.forEach { (prev, nexts) ->
             nexts.forEach { (next, count) ->
                 appendLine("p\t$prev\t$next\t$count")
@@ -536,10 +595,14 @@ class LearnedDictionary {
         text.lineSequence().forEach { line ->
             val parts = line.split("\t")
             when {
-                parts.size == 3 && parts[0] == "w" -> {
+                (parts.size == 3 || parts.size == 4) &&
+                    parts[0] == "w" -> {
                     val count = parts[2].toIntOrNull() ?: 1
                     val w = parts[1].lowercase()
                     words[w] = maxOf(words[w] ?: 0, count); added++
+                    if (parts.size == 4) runCatching {
+                        wordLang[w] = KbLang.valueOf(parts[3])
+                    }
                 }
                 parts.size == 4 && parts[0] == "p" -> {
                     val count = parts[3].toIntOrNull() ?: 1
@@ -588,6 +651,68 @@ fun lastWords(text: String): Pair<String?, String> {
         else -> tokens.lastOrNull()
     }
     return prev to current
+}
+
+
+/** Common grammar/spelling fixes, by language. Applied as
+ * autocorrect with undo, and offered as first suggestion
+ * while typing. EN contractions + "i" -> "I"; ID chat
+ * abbreviations -> full words. */
+val GRAMMAR_FIX_EN: Map<String, String> = mapOf(
+    "i" to "I", "dont" to "don't", "cant" to "can't",
+    "wont" to "won't", "im" to "I'm", "ive" to "I've",
+"thats" to "that's", "whats" to "what's",
+    "lets" to "let's", "youre" to "you're",
+    "theyre" to "they're", "weve" to "we've",
+    "didnt" to "didn't", "doesnt" to "doesn't",
+    "isnt" to "isn't", "arent" to "aren't",
+    "wasnt" to "wasn't", "werent" to "weren't",
+    "havent" to "haven't", "hasnt" to "hasn't",
+    "couldnt" to "couldn't", "shouldnt" to "shouldn't",
+    "wouldnt" to "wouldn't", "alot" to "a lot",
+    "teh" to "the", "recieve" to "receive",
+    "seperate" to "separate", "occured" to "occurred",
+)
+val GRAMMAR_FIX_ID: Map<String, String> = mapOf(
+    "yg" to "yang", "dgn" to "dengan", "utk" to "untuk",
+    "krn" to "karena", "sdh" to "sudah", "blm" to "belum",
+    "tdk" to "tidak", "jgn" to "jangan", "bgt" to "banget",
+    "kalo" to "kalau", "udah" to "sudah",
+)
+
+/** Grammar fix for a finished/typed word, or null. */
+fun grammarFix(word: String, lang: KbLang): String? {
+    val w = word.lowercase()
+    return when (lang) {
+        KbLang.ENGLISH -> GRAMMAR_FIX_EN[w]
+        KbLang.INDONESIAN -> GRAMMAR_FIX_ID[w]
+        KbLang.MIXED -> GRAMMAR_FIX_EN[w] ?: GRAMMAR_FIX_ID[w]
+    }
+}
+
+/** Grammar-aware next words (subject-verb agreement etc). */
+fun grammarNext(prev: String, lang: KbLang): List<String> {
+    val p = prev.lowercase()
+    val en = when (p) {
+        "i" -> listOf("am", "will", "have")
+        "he", "she", "it" -> listOf("is", "was", "has")
+        "they", "we", "you" -> listOf("are", "were", "have")
+        "thank" -> listOf("you")
+        "good" -> listOf("morning", "night", "luck")
+        else -> emptyList()
+    }
+    val id = when (p) {
+        "saya", "aku" -> listOf("mau", "sudah", "akan")
+        "terima" -> listOf("kasih")
+        "selamat" -> listOf("pagi", "siang", "malam")
+        "apa" -> listOf("kabar", "yang")
+        else -> emptyList()
+    }
+    return when (lang) {
+        KbLang.ENGLISH -> en
+        KbLang.INDONESIAN -> id
+        KbLang.MIXED -> en + id
+    }
 }
 
 val COMMON_NEXT: Map<String, List<String>> = mapOf(

@@ -103,6 +103,12 @@ class KeyboardService : InputMethodService() {
             keyPreview = store.keyPreview
             glideEnabled = store.glide
             clips = store.clips
+            theme = store.theme
+            keyShape = store.keyShape
+            suggestionShape = store.suggestionShape
+            toolbarStyle = store.toolbarStyle
+            keyBorders = store.keyBorders
+            fontScale = store.fontScale
             shift = this@KeyboardService.shift
             invalidate()
             requestLayout()
@@ -140,6 +146,15 @@ class KeyboardService : InputMethodService() {
         keySound()
         when (action) {
             is KeyAction.Text -> {
+                if (action.text.length == 1 &&
+                    action.text[0] in ".,!?;:") {
+                    // Grammar: finish word, drop space
+                    // before punctuation.
+                    finishWord()
+                    if (textBefore(1) == " ") {
+                        ic.deleteSurroundingText(1, 0)
+                    }
+                }
                 ic.commitText(action.text, 1)
                 if (shift == 1) shift = 0
             }
@@ -252,7 +267,8 @@ class KeyboardService : InputMethodService() {
                     if (shift == 1) shift = 0
                     if (learnAllowed) {
                         dict.learnWord(word,
-                            lastWords(textBefore()).first)
+                            lastWords(textBefore()).first,
+                            store.language)
                         dirtyWords++
                     }
                     view?.suggestions = candidates
@@ -280,7 +296,9 @@ class KeyboardService : InputMethodService() {
         val (prev, current) = lastWords(textBefore())
         if (current.isEmpty()) return
         if (store.autocorrect && learnAllowed) {
-            val fixed = dict.autocorrect(current, store.language)
+            val fixed = id.zayi.keyboard.data.grammarFix(
+                current, store.language)
+                ?: dict.autocorrect(current, store.language)
             if (fixed != null && fixed != current.lowercase()) {
                 val replacement = if (current.first().isUpperCase()) {
                     fixed.replaceFirstChar { it.uppercaseChar() }
@@ -290,7 +308,7 @@ class KeyboardService : InputMethodService() {
                 undoOriginal = current
                 undoCorrected = replacement
                 if (learnAllowed) {
-                    dict.learnWord(fixed, prev)
+                    dict.learnWord(fixed, prev, store.language)
                     dirtyWords++
                 }
                 return
@@ -298,7 +316,7 @@ class KeyboardService : InputMethodService() {
         }
         undoOriginal = null
         if (learnAllowed) {
-            dict.learnWord(current, prev)
+            dict.learnWord(current, prev, store.language)
             dirtyWords++
             if (dirtyWords >= 10) saveDictIfDirty()
         }
@@ -321,7 +339,12 @@ class KeyboardService : InputMethodService() {
             undoOriginal != null -> listOf(
                 "↩ ${undoOriginal}", undoCorrected.orEmpty())
                 .filter { it.isNotBlank() }
-            current.isNotEmpty() -> dict.completions(current, lang = store.language)
+            current.isNotEmpty() -> dict.completions(current,
+                lang = store.language,
+                sentenceStart = prev == null ||
+                    textBefore().trimEnd()
+                        .removeSuffix(current).trimEnd()
+                        .lastOrNull()?.let { it in ".!?" } == true)
             prev != null -> dict.nextWords(prev, lang = store.language)
             else -> emptyList()
         }
@@ -357,7 +380,7 @@ class KeyboardService : InputMethodService() {
         }
         ic.commitText("$label ", 1)
         if (learnAllowed) {
-            dict.learnWord(label, prev)
+            dict.learnWord(label, prev, store.language)
             dirtyWords++
         }
         undoOriginal = null

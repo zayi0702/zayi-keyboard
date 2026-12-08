@@ -26,6 +26,13 @@ import id.zayi.keyboard.data.mirrorUpdateInfo
 import id.zayi.keyboard.data.updateButtonLabel
 import id.zayi.keyboard.data.updateCheckDue
 import id.zayi.keyboard.data.editDistance
+import id.zayi.keyboard.data.grammarFix
+import id.zayi.keyboard.data.grammarNext
+import id.zayi.keyboard.data.SEED_EN_LIST
+import id.zayi.keyboard.data.KbTheme
+import id.zayi.keyboard.data.KeyShape
+import id.zayi.keyboard.data.SuggestionShape
+import id.zayi.keyboard.data.ToolbarStyle
 import id.zayi.keyboard.data.lastWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -425,5 +432,65 @@ class CoreLogicTest {
         assertTrue(!updateCheckDue(1000L, 2000L))
         assertTrue(updateCheckDue(1000L,
             1000L + 6L * 60 * 60 * 1000))
+    }
+
+    @Test fun grammarAndLanguageFilter() {
+        // Grammar fixes by language.
+        assertEquals("don't", grammarFix("dont", KbLang.ENGLISH))
+        assertEquals("I", grammarFix("i", KbLang.ENGLISH))
+        assertEquals(null, grammarFix("dont", KbLang.INDONESIAN))
+        assertEquals("yang", grammarFix("yg", KbLang.INDONESIAN))
+        assertEquals(null, grammarFix("yg", KbLang.ENGLISH))
+        assertEquals("yang", grammarFix("yg", KbLang.MIXED))
+        // Grammar-aware next words.
+        assertEquals(listOf("is", "was", "has"),
+            grammarNext("she", KbLang.ENGLISH))
+        assertEquals(emptyList<String>(),
+            grammarNext("she", KbLang.INDONESIAN))
+        assertTrue(grammarNext("terima", KbLang.INDONESIAN)
+            .contains("kasih"))
+        // Learned words tagged by language: strict filter.
+        val dict = LearnedDictionary()
+        dict.learnWord("keyboard", null, KbLang.ENGLISH)
+        dict.learnWord("kebutuhan", null, KbLang.INDONESIAN)
+        dict.learnWord("keyakinan", null, KbLang.INDONESIAN)
+        val en = dict.completions("ke", lang = KbLang.ENGLISH)
+        assertTrue(en.contains("keyboard"))
+        assertTrue(!en.contains("kebutuhan"))
+        assertTrue(!en.contains("keyakinan"))
+        val id = dict.completions("ke", lang = KbLang.INDONESIAN)
+        assertTrue(id.contains("kebutuhan"))
+        assertTrue(!id.contains("keyboard"))
+        val mixed = dict.completions("ke", lang = KbLang.MIXED)
+        assertTrue(mixed.contains("keyboard") &&
+            mixed.contains("kebutuhan"))
+        // Seed suggestions also match selected language.
+        val enSeed = dict.completions("tha", lang = KbLang.ENGLISH)
+        assertTrue(enSeed.all { it in
+            SEED_EN_LIST })
+        // Grammar suggestion first while typing + capitalise.
+        assertEquals("don't", dict.completions("dont",
+            lang = KbLang.ENGLISH).first())
+        assertEquals("Don't", dict.completions("dont",
+            lang = KbLang.ENGLISH, sentenceStart = true).first())
+        // Export/import keeps language tags.
+        val dict2 = LearnedDictionary()
+        dict2.importText(dict.exportText())
+        assertEquals(KbLang.ENGLISH, dict2.wordLang["keyboard"])
+        assertEquals(KbLang.INDONESIAN,
+            dict2.wordLang["kebutuhan"])
+        // Next-word pairs filtered by language.
+        dict.learnWord("kasih", "terima", KbLang.INDONESIAN)
+        assertTrue(dict.nextWords("terima",
+            lang = KbLang.INDONESIAN).contains("kasih"))
+        assertTrue(!dict.nextWords("terima",
+            lang = KbLang.ENGLISH).contains("kasih"))
+    }
+
+    @Test fun visualOptionsExist() {
+        assertTrue(KbTheme.entries.size >= 6)
+        assertEquals(4, KeyShape.entries.size)
+        assertEquals(3, SuggestionShape.entries.size)
+        assertEquals(2, ToolbarStyle.entries.size)
     }
 }

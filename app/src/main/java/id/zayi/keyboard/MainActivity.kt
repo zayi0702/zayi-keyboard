@@ -37,6 +37,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ButtonDefaults as BtnDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.key
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +61,10 @@ import id.zayi.keyboard.data.DictionarySync
 import id.zayi.keyboard.data.KbLang
 import id.zayi.keyboard.data.KbMode
 import id.zayi.keyboard.data.SplitVariant
+import id.zayi.keyboard.data.KbTheme
+import id.zayi.keyboard.data.KeyShape
+import id.zayi.keyboard.data.SuggestionShape
+import id.zayi.keyboard.data.ToolbarStyle
 import id.zayi.keyboard.data.Store
 import id.zayi.keyboard.data.UpdateChecker
 import id.zayi.keyboard.data.UpdateInfo
@@ -150,6 +158,16 @@ private fun SettingsScreen() {
     var autocorrect by remember { mutableStateOf(store.autocorrect) }
     var suggestions by remember { mutableStateOf(store.suggestions) }
     var keyScale by remember { mutableStateOf(store.keyScale) }
+    var theme by remember { mutableStateOf(store.theme) }
+    var keyShape by remember { mutableStateOf(store.keyShape) }
+    var suggestionShape by remember {
+        mutableStateOf(store.suggestionShape) }
+    var toolbarStyle by remember {
+        mutableStateOf(store.toolbarStyle) }
+    var keyBorders by remember { mutableStateOf(store.keyBorders) }
+    var fontScale by remember { mutableStateOf(store.fontScale) }
+    var installing by remember { mutableStateOf(false) }
+    var updateError by remember { mutableStateOf("") }
     var syncOn by remember { mutableStateOf(store.syncEnabled) }
     var syncUser by remember { mutableStateOf(store.syncUsername) }
     var syncPass by remember { mutableStateOf("") }
@@ -174,6 +192,7 @@ private fun SettingsScreen() {
     fun checkUpdate(manual: Boolean) {
         if (checking) return
         checking = true
+        updateError = ""
         scope.launch {
             try {
                 val info = UpdateChecker(context).check(REPO)
@@ -188,7 +207,8 @@ private fun SettingsScreen() {
                 downloadedVersion = UpdateChecker(context)
                     .downloadedUpdate(info?.version)?.version
             } catch (e: Exception) {
-                if (manual) status = e.message ?: "Update check failed."
+                updateError = e.message ?: "Update check failed."
+                if (manual) status = updateError
             } finally {
                 checking = false
             }
@@ -340,6 +360,102 @@ private fun SettingsScreen() {
             }
         }
 
+
+        item {
+            Section("Look") {
+                Text("Preview", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
+                key(theme, keyShape, suggestionShape,
+                    toolbarStyle, keyBorders, fontScale,
+                    keyScale, mode) {
+                    AndroidView(
+                        factory = { ctx ->
+                            KeyboardView(ctx).apply {
+                                this.mode = mode
+                                this.theme = theme
+                                this.keyShape = keyShape
+                                this.suggestionShape =
+                                    suggestionShape
+                                this.toolbarStyle = toolbarStyle
+                                this.keyBorders = keyBorders
+                                this.fontScale = fontScale
+                                this.keyScale = keyScale
+                                this.suggestions = listOf(
+                                    "could", "come", "country")
+                                langLabel = language.short
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth())
+                }
+                Text("Theme", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)) {
+                    KbTheme.entries.take(3).forEach { t ->
+                        Chip(t.label, theme == t) {
+                            theme = t; store.theme = t
+                        }
+                    }
+                }
+                Row(horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)) {
+                    KbTheme.entries.drop(3).forEach { t ->
+                        Chip(t.label, theme == t) {
+                            theme = t; store.theme = t
+                        }
+                    }
+                }
+                Text("Key shape", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)) {
+                    KeyShape.entries.forEach { t ->
+                        Chip(t.label, keyShape == t) {
+                            keyShape = t; store.keyShape = t
+                        }
+                    }
+                }
+                Text("Suggestion shape", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)) {
+                    SuggestionShape.entries.forEach { t ->
+                        Chip(t.label, suggestionShape == t) {
+                            suggestionShape = t
+                            store.suggestionShape = t
+                        }
+                    }
+                }
+                Text("Toolbar style", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)) {
+                    ToolbarStyle.entries.forEach { t ->
+                        Chip(t.label, toolbarStyle == t) {
+                            toolbarStyle = t
+                            store.toolbarStyle = t
+                        }
+                    }
+                }
+                ToggleRow("Key borders",
+                    "Outline around each key.",
+                    keyBorders) {
+                    keyBorders = it; store.keyBorders = it
+                }
+                Text("Font size", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
+                Slider(value = fontScale, onValueChange = {
+                    fontScale = it; store.fontScale = it
+                }, valueRange = 0.8f..1.3f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = House.AccentFill,
+                        activeTrackColor = House.AccentFill,
+                        inactiveTrackColor = House.Border))
+                Text("Key height is in Layout above.",
+                    color = House.Muted)
+            }
+        }
+
         item {
             Section("Language") {
                 Text("Dictionary for suggestions and autocorrect. " +
@@ -355,7 +471,8 @@ private fun SettingsScreen() {
                 Text("Now: ${language.label}.",
                     color = House.Text)
                 Text("Dictionaries are built in. No download needed. " +
-                    "Your learned words stay in every language.",
+                    "Suggestions match the selected language. " +
+                    "Learned words are tagged by language.",
                     color = House.Muted)
             }
         }
@@ -521,6 +638,7 @@ private fun SettingsScreen() {
                             info == null -> checkUpdate(manual = true)
                             else -> scope.launch {
                                 downloading = true
+                                updateError = ""
                                 downloadPct = null
                                 try {
                                     val checker = UpdateChecker(context)
@@ -538,16 +656,19 @@ private fun SettingsScreen() {
                                             } else null
                                         }
                                         downloadedVersion = info.version
+                                        installing = true
                                         if (!checker.install(file)) {
                                             status = "Installer did " +
                                                 "not open. Tap again."
                                         }
                                     }
                                 } catch (e: Exception) {
-                                    status = e.message
+                                    updateError = e.message
                                         ?: "Download failed."
+                                    status = updateError
                                 } finally {
                                     downloading = false
+                                    installing = false
                                 }
                             }
                         }
@@ -569,6 +690,65 @@ private fun SettingsScreen() {
                     }
                     TextButton(colors = BtnDefaults.textButtonColors(contentColor = House.Accent), onClick = { showChangelog = true }) {
                         Text("Changelog")
+                    }
+                }
+                if (checking) {
+                    Row(horizontalArrangement =
+                        Arrangement.spacedBy(8.dp),
+                        verticalAlignment =
+                            Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            color = House.AccentFill,
+                            modifier = Modifier.size(20.dp))
+                        Text("Checking for updates…",
+                            color = House.Muted)
+                    }
+                    LinearProgressIndicator(
+                        color = House.AccentFill,
+                        trackColor = House.Border,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                if (downloading) {
+                    val pct = downloadPct
+                    if (pct != null) {
+                        LinearProgressIndicator(
+                            progress = { pct / 100f },
+                            color = House.AccentFill,
+                            trackColor = House.Border,
+                            modifier = Modifier.fillMaxWidth())
+                        Text("Downloading update $pct%",
+                            color = House.Muted)
+                    } else {
+                        LinearProgressIndicator(
+                            color = House.AccentFill,
+                            trackColor = House.Border,
+                            modifier = Modifier.fillMaxWidth())
+                        Text("Downloading update…",
+                            color = House.Muted)
+                    }
+                }
+                if (installing) {
+                    Row(horizontalArrangement =
+                        Arrangement.spacedBy(8.dp),
+                        verticalAlignment =
+                            Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            color = House.AccentFill,
+                            modifier = Modifier.size(20.dp))
+                        Text("Opening installer…",
+                            color = House.Muted)
+                    }
+                }
+                if (updateError.isNotEmpty() && !checking &&
+                    !downloading) {
+                    Text(updateError, color = House.Red)
+                    OutlinedButton(onClick = {
+                        updateError = ""
+                        checkUpdate(manual = true)
+                    }, colors = BtnDefaults
+                        .outlinedButtonColors(
+                            contentColor = House.Accent)) {
+                        Text("Retry")
                     }
                 }
                 updateInfo?.let {

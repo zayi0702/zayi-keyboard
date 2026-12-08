@@ -1,12 +1,26 @@
 # Changelog
 
-## 1.1.6 — 2026-12-08
+## 1.2.0 — 2026-12-08
 
 - Curved mode is now clearly curved. The arc is about
   twice as deep and scales with screen width, portrait
   and landscape.
 - Keys tilt along the curve, like the suggestion words
   in the arc bowl above them.
+- Suggestion words and toolbar buttons are pill-shaped,
+  following the curve. No rectangular boxes.
+- Look picker in Settings with live preview: themes
+  (System, Light, Dark, Ocean, Forest, Sunset), key shape
+  (Rounded, Ellipse, Trapezium, Flat), suggestion shape,
+  toolbar style, key borders, font size.
+- Update progress is visible: checking spinner and bar,
+  download percent bar, installing state, error with Retry.
+- Grammar suggestions: capitalisation at sentence start,
+  no space before punctuation, common English contractions
+  and Indonesian abbreviations fixed with undo, next-word
+  suggestions follow grammar.
+- Suggestions match the selected language (EN / ID /
+  EN+ID). Learned words are tagged by language.
 - Layout stays compact: 3 letter rows + 1 bottom row,
   suggestions in the empty arc space.
 

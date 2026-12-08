@@ -72,6 +72,37 @@ class Store(context: Context) {
             .filter { it.isNotEmpty() }
         set(v) = prefs.edit().putString("clips",
             v.distinct().take(12).joinToString("\u0001")).apply()
+    var theme: KbTheme
+        get() = runCatching {
+            KbTheme.valueOf(prefs.getString("theme", "SYSTEM")!!)
+        }.getOrDefault(KbTheme.SYSTEM)
+        set(v) = prefs.edit().putString("theme", v.name).apply()
+    var keyShape: KeyShape
+        get() = runCatching {
+            KeyShape.valueOf(prefs.getString("keyShape", "ROUNDED")!!)
+        }.getOrDefault(KeyShape.ROUNDED)
+        set(v) = prefs.edit().putString("keyShape", v.name).apply()
+    var suggestionShape: SuggestionShape
+        get() = runCatching {
+            SuggestionShape.valueOf(prefs.getString(
+                "suggestionShape", "PILL")!!)
+        }.getOrDefault(SuggestionShape.PILL)
+        set(v) = prefs.edit().putString(
+            "suggestionShape", v.name).apply()
+    var toolbarStyle: ToolbarStyle
+        get() = runCatching {
+            ToolbarStyle.valueOf(prefs.getString(
+                "toolbarStyle", "PILL")!!)
+        }.getOrDefault(ToolbarStyle.PILL)
+        set(v) = prefs.edit().putString(
+            "toolbarStyle", v.name).apply()
+    var keyBorders: Boolean
+        get() = prefs.getBoolean("keyBorders", true)
+        set(v) = prefs.edit().putBoolean("keyBorders", v).apply()
+    /** Key label font scale 0.8..1.3 */
+    var fontScale: Float
+        get() = prefs.getFloat("fontScale", 1f)
+        set(v) = prefs.edit().putFloat("fontScale", v).apply()
     var savedUpdateVersion: String
         get() = prefs.getString("savedUpdateVersion", "")!!
         set(v) = prefs.edit().putString("savedUpdateVersion", v).apply()
