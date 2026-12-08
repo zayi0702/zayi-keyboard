@@ -2,9 +2,9 @@
 <resources>
     <!-- API 27+: light navigation bar icons on white. -->
     <style name="Theme.ZayiKeyboard" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#ffffff</item>
-        <item name="android:statusBarColor">#ffffff</item>
-        <item name="android:navigationBarColor">#ffffff</item>
+        <item name="android:windowBackground">#f6f1e7</item>
+        <item name="android:statusBarColor">#f6f1e7</item>
+        <item name="android:navigationBarColor">#f6f1e7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowAnimationStyle">@null</item>

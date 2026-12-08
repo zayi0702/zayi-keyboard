@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 — 2026-12-08
+
+- Fix hard-to-see headings in dark mode.
+- Light and dark themes follow your phone setting.
+- All text contrast checked: at least 4.5 to 1.
+- Keyboard keys follow light and dark too.
+
+
 ## 1.0.0 — 2026-12-08
 
 First release.

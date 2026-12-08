@@ -32,6 +32,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.ButtonDefaults as BtnDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -81,7 +85,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, color = House.Text,
+            style = MaterialTheme.typography.titleMedium)
         content()
     }
 }
@@ -95,11 +100,18 @@ private fun ToggleRow(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(label, color = House.Text,
+                style = MaterialTheme.typography.bodyLarge)
             Text(help, style = MaterialTheme.typography.bodyMedium,
                 color = House.Muted)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = House.OnAccent,
+                checkedTrackColor = House.AccentFill,
+                uncheckedThumbColor = House.Text,
+                uncheckedTrackColor = House.Card,
+                uncheckedBorderColor = House.Border))
     }
 }
 
@@ -107,7 +119,7 @@ private fun ToggleRow(
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(50))
-            .background(if (selected) House.Accent else House.Card)
+            .background(if (selected) House.AccentFill else House.Card)
             .border(1.dp, House.Border, RoundedCornerShape(50))
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -210,7 +222,7 @@ private fun SettingsScreen() {
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Zayi Keyboard",
+                Text("Zayi Keyboard", color = House.Text,
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.weight(1f))
                 if (badge != null) {
@@ -236,11 +248,11 @@ private fun SettingsScreen() {
                     context.startActivity(Intent(
                         Settings.ACTION_INPUT_METHOD_SETTINGS))
                 }, colors = ButtonDefaults.buttonColors(
-                    containerColor = House.Accent,
+                    containerColor = House.AccentFill,
                     contentColor = House.OnAccent)) {
                     Text("Open keyboard settings")
                 }
-                OutlinedButton(onClick = {
+                OutlinedButton(colors = BtnDefaults.outlinedButtonColors(contentColor = House.Accent), onClick = {
                     val imm = context.getSystemService(
                         InputMethodManager::class.java)
                     imm?.showInputMethodPicker()
@@ -268,10 +280,15 @@ private fun SettingsScreen() {
                     numberRow) { numberRow = it; store.numberRow = it }
                 ToggleRow("Vibration", "Small buzz on each key.",
                     haptics) { haptics = it; store.haptics = it }
-                Text("Key height", style = MaterialTheme.typography.bodyLarge)
+                Text("Key height", color = House.Text,
+                    style = MaterialTheme.typography.bodyLarge)
                 Slider(value = keyScale, onValueChange = {
                     keyScale = it; store.keyScale = it
-                }, valueRange = 0.8f..1.3f)
+                }, valueRange = 0.8f..1.3f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = House.AccentFill,
+                        activeTrackColor = House.AccentFill,
+                        inactiveTrackColor = House.Border))
             }
         }
 
@@ -296,13 +313,13 @@ private fun SettingsScreen() {
                 Text("${learned.size} learned words",
                     color = House.Muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
+                    OutlinedButton(colors = BtnDefaults.outlinedButtonColors(contentColor = House.Accent), onClick = {
                         exportLauncher.launch("zayi-learned-words.txt")
                     }) { Text("Export") }
-                    OutlinedButton(onClick = {
+                    OutlinedButton(colors = BtnDefaults.outlinedButtonColors(contentColor = House.Accent), onClick = {
                         importLauncher.launch(arrayOf("text/plain"))
                     }) { Text("Import") }
-                    OutlinedButton(onClick = {
+                    OutlinedButton(colors = BtnDefaults.outlinedButtonColors(contentColor = House.Accent), onClick = {
                         dict.clear(); store.saveDictionary(dict)
                         wordsVersion++; status = "Learned words cleared."
                     }) { Text("Clear all") }
@@ -318,9 +335,9 @@ private fun SettingsScreen() {
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(entry.key, Modifier.weight(1f))
+                Text(entry.key, Modifier.weight(1f), color = House.Text)
                 Text("×${entry.value}", color = House.Muted)
-                TextButton(onClick = {
+                TextButton(colors = BtnDefaults.textButtonColors(contentColor = House.Accent), onClick = {
                     dict.deleteWord(entry.key)
                     store.saveDictionary(dict)
                     wordsVersion++
@@ -341,10 +358,22 @@ private fun SettingsScreen() {
                 }
                 if (syncOn) {
                     OutlinedTextField(syncUser, { syncUser = it },
-                        label = { Text("ID") },
+                        label = { Text("ID", color = House.Muted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = House.Text,
+                            unfocusedTextColor = House.Text,
+                            focusedBorderColor = House.Accent,
+                            unfocusedBorderColor = House.Border,
+                            cursorColor = House.Accent),
                         modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(syncPass, { syncPass = it },
-                        label = { Text("Password") },
+                        label = { Text("Password", color = House.Muted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = House.Text,
+                            unfocusedTextColor = House.Text,
+                            focusedBorderColor = House.Accent,
+                            unfocusedBorderColor = House.Border,
+                            cursorColor = House.Accent),
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement =
@@ -366,11 +395,11 @@ private fun SettingsScreen() {
                                 }
                             }
                         }, colors = ButtonDefaults.buttonColors(
-                            containerColor = House.Accent,
+                            containerColor = House.AccentFill,
                             contentColor = House.OnAccent)) {
                             Text("Sync now")
                         }
-                        OutlinedButton(onClick = {
+                        OutlinedButton(colors = BtnDefaults.outlinedButtonColors(contentColor = House.Accent), onClick = {
                             scope.launch {
                                 try {
                                     val sync = DictionarySync()
@@ -426,7 +455,7 @@ private fun SettingsScreen() {
                             }
                         }
                     }, colors = ButtonDefaults.buttonColors(
-                        containerColor = House.Accent,
+                        containerColor = House.AccentFill,
                         contentColor = House.OnAccent)) {
                         Text(updateButtonLabel(updateInfo?.version,
                             checking, downloading, downloadedVersion))
@@ -435,7 +464,7 @@ private fun SettingsScreen() {
                         Box(Modifier.size(10.dp).clip(CircleShape)
                             .background(House.Red))
                     }
-                    TextButton(onClick = { showChangelog = true }) {
+                    TextButton(colors = BtnDefaults.textButtonColors(contentColor = House.Accent), onClick = { showChangelog = true }) {
                         Text("Changelog")
                     }
                 }
@@ -455,8 +484,11 @@ private fun SettingsScreen() {
         }
         val releases = remember(text) { parseChangelog(text) }
         AlertDialog(
+            containerColor = House.Surface,
+            titleContentColor = House.Text,
+            textContentColor = House.Text,
             onDismissRequest = { showChangelog = false },
-            title = { Text("What changed") },
+            title = { Text("What changed", color = House.Text) },
             text = {
                 LazyColumn {
                     items(releases, key = { it.version }) { rel ->
@@ -466,15 +498,16 @@ private fun SettingsScreen() {
                                     BuildConfig.VERSION_NAME) {
                                     " (you are on this version)"
                                 } else "",
+                                color = House.Text,
                                 style = MaterialTheme.typography
                                     .titleMedium)
-                            rel.blocks.forEach { Text(it) }
+                            rel.blocks.forEach { Text(it, color = House.Text) }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showChangelog = false }) {
+                TextButton(colors = BtnDefaults.textButtonColors(contentColor = House.Accent), onClick = { showChangelog = false }) {
                     Text("Close")
                 }
             },

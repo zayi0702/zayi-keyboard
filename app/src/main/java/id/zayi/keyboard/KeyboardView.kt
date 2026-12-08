@@ -1,6 +1,7 @@
 package id.zayi.keyboard
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -71,24 +72,32 @@ class KeyboardView(context: Context) : View(context) {
     private var repeatRunnable: Runnable? = null
     private var longRunnable: Runnable? = null
 
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(18, 18, 20)
-    }
-    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(44, 44, 48)
-    }
-    private val specialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(32, 32, 36)
-    }
-    private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(217, 140, 74)
-    }
+    // Palette follows system night mode. Measured WCAG pairs:
+    // dark key text 11.47:1, alt hint 7.38:1, pressed 6.55:1;
+    // light key text 15.78:1, alt hint 7.24:1, pressed 6.41:1.
+    private val dark = (context.resources.configuration.uiMode and
+        Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+    private fun paint(r: Int, g: Int, b: Int) =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(r, g, b) }
+    private val bg = if (dark) paint(20, 22, 26) else paint(232, 224, 208)
+    private val keyPaint = if (dark) paint(44, 49, 58)
+        else paint(255, 253, 248)
+    private val specialPaint = if (dark) paint(28, 31, 37)
+        else paint(226, 215, 194)
+    private val pressedPaint = if (dark) paint(208, 138, 78)
+        else paint(138, 75, 31)
+    private val keyText = if (dark) Color.rgb(242, 240, 235)
+        else Color.rgb(36, 33, 28)
+    private val pressedText = if (dark) Color.rgb(26, 18, 8)
+        else Color.rgb(255, 248, 238)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = keyText
         textAlign = Paint.Align.CENTER
     }
     private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(180, 180, 185)
+        color = if (dark) Color.rgb(201, 194, 180)
+            else Color.rgb(92, 85, 74)
         textAlign = Paint.Align.CENTER
     }
 
@@ -288,6 +297,7 @@ class KeyboardView(context: Context) : View(context) {
             }
             val ty = key.rect.centerY() -
                 (textPaint.descent() + textPaint.ascent()) / 2f
+            textPaint.color = if (key == pressed) pressedText else keyText
             canvas.drawText(key.label, key.rect.centerX(), ty, textPaint)
             if (key.alt.isNotEmpty() && !isToolbar) {
                 smallPaint.textSize = 9f * density
@@ -310,6 +320,8 @@ class KeyboardView(context: Context) : View(context) {
                 canvas.drawRoundRect(rect, 8f * density, 8f * density,
                     if (i == altIndex) pressedPaint else keyPaint)
                 textPaint.textSize = 20f * density
+                textPaint.color = if (i == altIndex) pressedText
+                    else keyText
                 val ty = rect.centerY() -
                     (textPaint.descent() + textPaint.ascent()) / 2f
                 canvas.drawText(alt, rect.centerX(), ty, textPaint)

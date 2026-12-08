@@ -2,9 +2,9 @@
 <resources>
     <!-- E-ink: pure black on pure white. No colour. -->
     <style name="Theme.ZayiKeyboard" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#ffffff</item>
-        <item name="android:statusBarColor">#ffffff</item>
-        <item name="android:navigationBarColor">#ffffff</item>
+        <item name="android:windowBackground">#f6f1e7</item>
+        <item name="android:statusBarColor">#f6f1e7</item>
+        <item name="android:navigationBarColor">#f6f1e7</item>
         <item name="android:windowLightStatusBar">true</item>
         <!-- windowLightNavigationBar needs API 27: values-v27. -->
         <!-- No window animation. E-ink screens replace in one update. -->
