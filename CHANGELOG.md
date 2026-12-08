@@ -2,8 +2,10 @@
 
 ## 1.2.1 — 2026-12-08
 
-- Toolbar curves with the keyboard again: control and
-  suggestion pills dip and tilt along the same arc.
+- One ergonomic arc from toolbar through suggestions to
+  keys, FLKB-style: ellipse pill shapes by default, no
+  trapezium boxes, control and suggestion pills dip and
+  tilt along the same continuous curve as the keys.
 - Bottom row fixed: space and enter no longer sit under
   the system gesture bar. Bottom corners are reserved for
   the system hide and keyboard-switch icons, so ABC and

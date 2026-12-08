@@ -79,7 +79,7 @@ class Store(context: Context) {
         set(v) = prefs.edit().putString("theme", v.name).apply()
     var keyShape: KeyShape
         get() = runCatching {
-            KeyShape.valueOf(prefs.getString("keyShape", "ROUNDED")!!)
+            KeyShape.valueOf(prefs.getString("keyShape", "ELLIPSE")!!)
         }.getOrDefault(KeyShape.ROUNDED)
         set(v) = prefs.edit().putString("keyShape", v.name).apply()
     var suggestionShape: SuggestionShape

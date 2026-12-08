@@ -381,7 +381,7 @@ fun toolbarChips(
         val cx = (left - leftDp + w / 2f) / widthDp
         val dip = toolbarArcDipDp(mode, variant, cx, widthDp,
             keyHeightDp)
-        val top = 4f + dip * 0.35f
+        val top = 4f + dip * 0.45f
         return ChipRect(seg.kind, seg.label, left, top,
             left + w, top + CONTROL_CHIP_H_DP,
             angleDeg = toolbarAngleDeg(mode, variant, cx,

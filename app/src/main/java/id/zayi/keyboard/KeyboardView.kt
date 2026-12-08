@@ -94,7 +94,7 @@ class KeyboardView(context: Context) : View(context) {
     var glideEnabled: Boolean = true
     var clips: List<String> = emptyList()
     var theme: KbTheme = KbTheme.SYSTEM
-    var keyShape: KeyShape = KeyShape.ROUNDED
+    var keyShape: KeyShape = KeyShape.ELLIPSE
     var suggestionShape: SuggestionShape = SuggestionShape.PILL
     var toolbarStyle: ToolbarStyle = ToolbarStyle.PILL
     var keyBorders: Boolean = true
