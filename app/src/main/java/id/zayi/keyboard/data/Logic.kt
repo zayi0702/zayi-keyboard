@@ -1,6 +1,8 @@
 package id.zayi.keyboard.data
 
 import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.tan
 
 enum class KbMode(val label: String, val short: String) {
     NORMAL("Normal", "Normal"), CURVED("Curved", "Curved"),
@@ -97,29 +99,144 @@ data class ChipRect(
     val index: Int = -1,
     /** Centre suggestion (best candidate) is highlighted. */
     val highlighted: Boolean = false,
+    /** Rotation along the toolbar arc tangent (degrees). */
+    val angleDeg: Float = 0f,
 ) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top
-    fun overlaps(o: ChipRect): Boolean =
-        left < o.right && o.left < right &&
-            top < o.bottom && o.top < bottom
+    /** Axis-aligned bounds of the rotated chip. */
+    fun bounds(): ChipRect {
+        if (angleDeg == 0f) return this
+        val rad = Math.toRadians(abs(angleDeg).toDouble())
+        val c = kotlin.math.cos(rad).toFloat()
+        val sn = kotlin.math.sin(rad).toFloat()
+        val bw = width * c + height * sn
+        val bh = width * sn + height * c
+        val cx = (left + right) / 2f
+        val cy = (top + bottom) / 2f
+        return ChipRect(kind, label, cx - bw / 2f, cy - bh / 2f,
+            cx + bw / 2f, cy + bh / 2f, index, highlighted)
+    }
+    /** Rotated corners (for exact overlap tests). */
+    fun corners(): List<Pair<Float, Float>> {
+        val cx = (left + right) / 2f
+        val cy = (top + bottom) / 2f
+        val rad = Math.toRadians(angleDeg.toDouble())
+        val c = kotlin.math.cos(rad).toFloat()
+        val sn = kotlin.math.sin(rad).toFloat()
+        return listOf(
+            -width / 2f to -height / 2f, width / 2f to -height / 2f,
+            width / 2f to height / 2f, -width / 2f to height / 2f,
+        ).map { (dx, dy) ->
+            (cx + dx * c - dy * sn) to (cy + dx * sn + dy * c)
+        }
+    }
+    /** Exact rotated-rect overlap (separating axis test). */
+    fun overlaps(o: ChipRect): Boolean {
+        val polys = listOf(corners(), o.corners())
+        for (poly in polys) {
+            for (i in poly.indices) {
+                val (x1, y1) = poly[i]
+                val (x2, y2) = poly[(i + 1) % poly.size]
+                val ax = -(y2 - y1); val ay = x2 - x1
+                fun proj(p: List<Pair<Float, Float>>) =
+                    p.map { it.first * ax + it.second * ay }
+                val pa = proj(polys[0]); val pb = proj(polys[1])
+                if (pa.max() <= pb.min() || pb.max() <= pa.min())
+                    return false
+            }
+        }
+        return true
+    }
 }
 
 /**
- * Toolbar chips follow the same gentle arc as the keys:
- * centre chips sit a few dp lower, edge chips rise. The dip
- * stays inside the reserved toolbar band, so chips never
- * touch the key rows below.
+ * TRUE curved toolbar (v1.1.3, Zen: "toolbar curved like
+ * keyboard"). Chips sit ON the same arc as the top key row:
+ * dip amplitude equals the key arc amplitude
+ * (arcAmplitude * key height = 19.2dp curved, 10.6dp
+ * one-hand), centre low, edges rise to the thumbs, and each
+ * chip is ROTATED to the arc tangent at its centre, exactly
+ * like split keys rotate to their half angle. Split mode:
+ * toolbar follows the split shear, left chips rotate
+ * +angle, right chips -angle, inner chips dip lowest.
+ * Normal mode stays flat.
  */
-fun toolbarDipDp(mode: KbMode, x: Float): Float {
-    val maxDip = when (mode) {
-        KbMode.CURVED -> 4f
-        KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> 3f
-        else -> 0f
+fun toolbarArcDipDp(mode: KbMode, variant: SplitVariant,
+    x: Float, widthDp: Float): Float = when (mode) {
+    KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
+        val amp = arcAmplitude(mode) * KEY_H_DP
+        val d = abs(x - 0.5f) * 2f
+        (1f - d * d) * amp
     }
-    val d = abs(x - 0.5f) * 2f
-    return (1f - d * d) * maxDip
+    KbMode.SPLIT -> {
+        val half = splitHalf(variant)
+        val maxDip = widthDp * half *
+            tan(Math.toRadians(variant.angleDeg.toDouble()))
+                .toFloat()
+        val inner = if (x < 0.5f) (x / half).coerceAtMost(1f)
+            else ((1f - x) / half).coerceAtMost(1f)
+        inner * maxDip
+    }
+    KbMode.NORMAL -> 0f
 }
+
+/** Max toolbar dip for a mode (band sizing). */
+fun toolbarMaxDipDp(mode: KbMode, variant: SplitVariant,
+    widthDp: Float): Float = when (mode) {
+    KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT ->
+        arcAmplitude(mode) * KEY_H_DP
+    KbMode.SPLIT -> widthDp * splitHalf(variant) *
+        tan(Math.toRadians(variant.angleDeg.toDouble()))
+            .toFloat()
+    KbMode.NORMAL -> 0f
+}
+
+/** Chip rotation: tangent angle of the toolbar arc. */
+fun toolbarAngleDeg(mode: KbMode, variant: SplitVariant,
+    x: Float, widthDp: Float): Float = when (mode) {
+    KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
+        // dip(x) = A(1-(2x-1)^2); slope dy/dx in dp/dp.
+        val amp = arcAmplitude(mode) * KEY_H_DP
+        val slope = -4f * amp * (2f * x - 1f) / widthDp
+        Math.toDegrees(atan(slope.toDouble())).toFloat()
+    }
+    KbMode.SPLIT -> when {
+        x < 0.49f -> variant.angleDeg
+        x > 0.51f -> -variant.angleDeg
+        else -> 0f // centre chip straddles the gap, flat
+    }
+    KbMode.NORMAL -> 0f
+}
+
+/**
+ * Reserved toolbar band height for a mode: suggestion row +
+ * control row + full arc dip + rotation headroom, so rotated
+ * chips on the arc never touch the key rows below.
+ */
+fun toolbarHeightDp(mode: KbMode, variant: SplitVariant,
+    widthDp: Float): Float {
+    val dip = toolbarMaxDipDp(mode, variant, widthDp)
+    // Rotation lifts chip corners by ~ (w/2)*sin(angle);
+    // suggestion chip is the widest, allow for it.
+    val sugW = (widthDp - 24f) / 3f
+    val maxAngle = when (mode) {
+        KbMode.SPLIT -> variant.angleDeg
+        KbMode.NORMAL -> 0f
+        else -> abs(toolbarAngleDeg(mode, variant, 0.08f,
+            widthDp))
+    }
+    val rotPad = sugW / 2f *
+        kotlin.math.sin(Math.toRadians(maxAngle.toDouble()))
+            .toFloat()
+    val rowGap = if (dip > 0f) 16f else 6f
+    return 4f + dip + SUGGESTION_CHIP_H_DP + rowGap +
+        CONTROL_CHIP_H_DP + 4f + rotPad * 2f
+}
+
+/** Back-compat: centre dip at unit width. */
+fun toolbarDipDp(mode: KbMode, x: Float): Float =
+    toolbarArcDipDp(mode, SplitVariant.THUMB, x, 360f)
 
 /**
  * Two reserved rows, zero overlap with keys:
@@ -137,6 +254,7 @@ fun toolbarChips(
 ): List<ChipRect> {
     val pad = 6f
     val sep = 6f
+    val maxDip = toolbarMaxDipDp(mode, variant, widthDp)
     val out = mutableListOf<ChipRect>()
     // Row 1: suggestions. Display order puts the best
     // candidate (index 0) in the centre chip.
@@ -146,7 +264,10 @@ fun toolbarChips(
         val idx = order[slot]
         val left = pad + slot * (sugW + sep)
         val cx = (left + sugW / 2f) / widthDp
-        val top = 4f + toolbarDipDp(mode, cx)
+        // Chip centre sits on the arc; top is centre-based so
+        // rotation pivots on the arc point.
+        val top = 4f +
+            toolbarArcDipDp(mode, variant, cx, widthDp)
         out += ChipRect(
             ToolbarKind.SUGGESTION,
             suggestions.getOrNull(idx).orEmpty(),
@@ -154,6 +275,8 @@ fun toolbarChips(
             index = idx,
             highlighted = slot == 1 &&
                 suggestions.getOrNull(idx).orEmpty().isNotEmpty(),
+            angleDeg = toolbarAngleDeg(mode, variant, cx,
+                widthDp),
         )
     }
     // Row 2: controls, widths by weight.
@@ -176,9 +299,14 @@ fun toolbarChips(
     for (seg in segs) {
         val w = unit * seg.weight
         val cx = (x + w / 2f) / widthDp
-        val top = 60f + toolbarDipDp(mode, cx)
+        val rowGap = if (maxDip > 0f) 16f else 6f
+        val rowTop = 4f + maxDip + SUGGESTION_CHIP_H_DP + rowGap
+        val top = rowTop - maxDip +
+            toolbarArcDipDp(mode, variant, cx, widthDp)
         out += ChipRect(seg.kind, seg.label, x, top, x + w,
-            top + CONTROL_CHIP_H_DP)
+            top + CONTROL_CHIP_H_DP,
+            angleDeg = toolbarAngleDeg(mode, variant, cx,
+                widthDp))
         x += w + sep
     }
     return out

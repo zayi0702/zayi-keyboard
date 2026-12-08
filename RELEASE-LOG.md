@@ -47,3 +47,13 @@ centre + highlighted, mode/language in control row below.
 Pure geometry in Logic.kt, unit tests assert zero chip/key
 overlap all modes/variants. Proofs proofs/v112 (18 images,
 measured table). Split style cycles from toolbar chip.
+
+## 1.1.3 — 2026-12-08
+
+True curved toolbar: chips sit on same arc as top key row
+(dip 19.2dp curved = 0.40 x 48dp key arc), rotated to arc
+tangent (suggestions +8/0/-8 deg at 360dp), split toolbar
+follows split shear/half angles, centre chip flat. Zero
+rotated overlap (SAT) all modes, suggestion chips 112x48dp.
+Proofs proofs/v113 arc-overlay measured table. Tests+lint
+pass PC, signed same key, secret scan 40 files clean.

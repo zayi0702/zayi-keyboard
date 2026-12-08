@@ -23,11 +23,11 @@ import id.zayi.keyboard.data.boardSpan
 import id.zayi.keyboard.data.SplitVariant
 import id.zayi.keyboard.data.splitHalf
 import id.zayi.keyboard.data.KEY_H_DP
-import id.zayi.keyboard.data.TOOLBAR_H_DP
 import id.zayi.keyboard.data.ToolbarKind
 import id.zayi.keyboard.data.arcHeadroomDp
 import id.zayi.keyboard.data.splitBottomPadDp
 import id.zayi.keyboard.data.toolbarChips
+import id.zayi.keyboard.data.toolbarHeightDp
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -88,6 +88,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private var keys: List<Key> = emptyList()
     private var toolbarHeightPx: Float = 0f
+    private var toolbarKeyCount: Int = 0
     private var pressed: Key? = null
     private var longPressKey: Key? = null
     private var altIndex: Int = 0
@@ -166,14 +167,16 @@ class KeyboardView(context: Context) : View(context) {
         val head = arcHeadroomDp(mode, keyHdp)
         val bottomPad = if (mode == KbMode.SPLIT)
             splitBottomPadDp(w / density, splitVariant) else 4f
-        val hDp = TOOLBAR_H_DP + head + keyHdp * rowCount() +
+        val hDp = toolbarHeightDp(mode, splitVariant,
+            w / density) + head + keyHdp * rowCount() +
             bottomPad
         setMeasuredDimension(w, (hDp * density).toInt())
     }
 
     private fun layoutKeys() {
         val density = resources.displayMetrics.density
-        val toolbarH = TOOLBAR_H_DP * density
+        val toolbarH = toolbarHeightDp(mode, splitVariant,
+            width / density) * density
         toolbarHeightPx = toolbarH
         val keyH = KEY_H_DP * density * keyScale
         val headPx = arcHeadroomDp(mode, KEY_H_DP * keyScale) *
@@ -209,9 +212,11 @@ class KeyboardView(context: Context) : View(context) {
             out += Key(chip.label, action,
                 RectF(chip.left * density, chip.top * density,
                     chip.right * density, chip.bottom * density),
-                special = true, highlight = chip.highlighted)
+                special = true, highlight = chip.highlighted,
+                angle = chip.angleDeg)
         }
 
+        toolbarKeyCount = out.size
         // One-hand: expand arrow in the empty side strip.
         if (mode == KbMode.ONE_LEFT || mode == KbMode.ONE_RIGHT) {
             val stripL = if (mode == KbMode.ONE_LEFT) {
@@ -453,7 +458,7 @@ class KeyboardView(context: Context) : View(context) {
                 canvas.drawRoundRect(key.rect, 10f * density,
                     10f * density, borderPaint)
             }
-            val isToolbar = key.rect.top < toolbarHeightPx
+            val isToolbar = keys.indexOf(key) < toolbarKeyCount
             textPaint.textSize = when {
                 isToolbar && key.rect.height() >= 48f * density ->
                     16f * density

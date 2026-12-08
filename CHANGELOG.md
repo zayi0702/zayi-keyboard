@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3 — 2026-12-08
+
+- Toolbar truly curves like the keyboard: suggestion and
+  control chips sit on the same arc as the top key row and
+  tilt along the curve. Split toolbar follows the split
+  halves. Suggestions stay wide and easy to pick.
+
 ## 1.1.2 — 2026-12-08
 
 - Fix toolbar overlap: curved top-row keys no longer rise
