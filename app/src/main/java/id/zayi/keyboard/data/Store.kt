@@ -29,8 +29,8 @@ class Store(context: Context) {
         set(v) = prefs.edit().putString("language", v.name).apply()
 
     var numberRow: Boolean
-        get() = prefs.getBoolean("numberRow", true)
-        set(v) = prefs.edit().putBoolean("numberRow", v).apply()
+        get() = prefs.getBoolean("numberRowV2", DEFAULT_NUMBER_ROW)
+        set(v) = prefs.edit().putBoolean("numberRowV2", v).apply()
     var haptics: Boolean
         get() = prefs.getBoolean("haptics", true)
         set(v) = prefs.edit().putBoolean("haptics", v).apply()

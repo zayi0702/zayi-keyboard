@@ -312,7 +312,7 @@ private fun SettingsScreen() {
                 Text("Thumb: angled halves. Docked: straight " +
                     "halves, wide gap. Numpad: number pad " +
                     "in the centre.", color = House.Muted)
-                ToggleRow("Number row", "Numbers above the letters.",
+                ToggleRow("Number row", "Off by default. Numbers: long-press a letter or tap ?123.",
                     numberRow) { numberRow = it; store.numberRow = it }
                 ToggleRow("Vibration", "Small buzz on each key.",
                     haptics) { haptics = it; store.haptics = it }

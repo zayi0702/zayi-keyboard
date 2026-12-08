@@ -24,8 +24,8 @@ android {
         applicationId = "id.zayi.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.1.4"
+        versionCode = 8
+        versionName = "1.1.5"
         vectorDrawables { useSupportLibrary = true }
     }
 

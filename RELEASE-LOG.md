@@ -68,3 +68,15 @@ constrained to 78% compact span anchored side. Empty
 suggestion chip hidden under 3 candidates. Proofs
 proofs/v114. Tests+lint pass PC, signed same key, secret
 scan 40 files clean.
+
+## 1.1.5 — 2026-12-08
+
+Suggestions in empty arc space (Zen photo feedback): chips
+inset into arc bowl, centre lowest highlighted, controls
+compact at edges, curved pre-key 162dp -> 112.4dp. Split
+dips to centre gap, one-hand inside compact span. Compact
+layout spec: 3 letter rows + 1 bottom row (space, ?123
+symbol shortcut, emoji), no number row by default (toggle
+in settings off default, numbers via long-press/?123).
+Proofs proofs/v115. Tests+lint pass PC, signed same key,
+secret scan 40 files clean.

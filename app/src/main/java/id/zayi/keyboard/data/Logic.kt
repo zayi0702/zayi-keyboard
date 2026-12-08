@@ -22,6 +22,11 @@ enum class KbLang(val label: String, val short: String) {
 
 val LETTER_ROWS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 val NUMBER_ROW = "1234567890"
+/** Zen layout spec 2026-12-08: 3 letter rows + 1 bottom
+ * row (space, symbol shortcut, emoji). No separate number
+ * row by default; numbers via long-press or ?123 shortcut.
+ * Toggle remains in settings, off by default. */
+const val DEFAULT_NUMBER_ROW = false
 val SYMBOL_ROWS = listOf("1234567890", "@#\$%&-_=+/", "*\"':;!?()")
 val SYMBOL2_ROWS = listOf("~`|^\\{}[]", "€£¥¢©®™°•", "…—–«»‹›")
 val EMOJI_ROWS = listOf(
@@ -59,11 +64,11 @@ fun arcOffset(mode: KbMode, x: Float): Float {
 }
 
 /**
- * Reserved space (dp) between the toolbar and the first key
- * row. Edge keys arc UP by arcAmplitude * key height, so the
- * key area starts this far below the toolbar: the top row can
- * never overlap the toolbar in any mode (v1.1.2 fix; before,
- * curved edge keys rose into the toolbar and hid suggestions).
+ * Arc rise (dp) of edge keys above the key-row base. Since
+ * v1.1.5 this space is not reserved empty: suggestion chips
+ * dip into the arc bowl above the centre keys (Zen photo
+ * feedback), inset from the rising edge keys, so total
+ * keyboard height drops while overlap stays zero.
  */
 fun arcHeadroomDp(mode: KbMode, keyHeightDp: Float): Float =
     arcAmplitude(mode) * keyHeightDp
@@ -78,11 +83,11 @@ fun splitBottomPadDp(widthDp: Float, v: SplitVariant): Float {
 
 // ---------- toolbar geometry (dp, pure, unit-tested) ----------
 
-/** Suggestion chips are full-width, min 48dp tall (tap target). */
+/** Suggestion chips are 48dp tall (tap target). */
 const val SUGGESTION_CHIP_H_DP = 48f
 const val CONTROL_CHIP_H_DP = 36f
-/** Reserved toolbar band: suggestion row + control row. */
-const val TOOLBAR_H_DP = 102f
+/** Flat-mode pre-key height: controls + suggestions. */
+const val TOOLBAR_H_DP = 98f
 const val KEY_H_DP = 48f
 
 enum class ToolbarKind {
@@ -151,21 +156,25 @@ data class ChipRect(
 }
 
 /**
- * TRUE curved toolbar (v1.1.3, Zen: "toolbar curved like
- * keyboard"). Chips sit ON the same arc as the top key row:
- * dip amplitude equals the key arc amplitude
- * (arcAmplitude * key height = 19.2dp curved, 10.6dp
- * one-hand), centre low, edges rise to the thumbs, and each
- * chip is ROTATED to the arc tangent at its centre, exactly
- * like split keys rotate to their half angle. Split mode:
- * toolbar follows the split shear, left chips rotate
- * +angle, right chips -angle, inner chips dip lowest.
- * Normal mode stays flat.
+ * Suggestion chips in the empty arc space (v1.1.5, Zen
+ * photo feedback: "why not put the suggestion word on
+ * empty space?"). Curved keys leave a bowl above the
+ * centre keys: edge keys rise, centre keys sit low. The
+ * three suggestion chips now sit IN that bowl, inset from
+ * the rising edge keys, centre chip lowest and highlighted,
+ * side chips higher following the arc, each rotated to the
+ * arc tangent. Controls are compact clusters at the left
+ * and right edges above them, centre top left empty.
+ * Split: chips dip toward the empty centre gap. One-hand:
+ * same inside the compact span. Normal/Docked: flat.
+ * Pre-key height curved 112dp at 360dp width (was 162dp
+ * with reserved band + headroom): about 50dp shorter.
  */
 fun toolbarArcDipDp(mode: KbMode, variant: SplitVariant,
-    x: Float, widthDp: Float): Float = when (mode) {
+    x: Float, widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float = when (mode) {
     KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
-        val amp = arcAmplitude(mode) * KEY_H_DP
+        val amp = arcAmplitude(mode) * keyHeightDp
         val d = abs(x - 0.5f) * 2f
         (1f - d * d) * amp
     }
@@ -181,23 +190,25 @@ fun toolbarArcDipDp(mode: KbMode, variant: SplitVariant,
     KbMode.NORMAL -> 0f
 }
 
-/** Max toolbar dip for a mode (band sizing). */
+/** Max arc dip for a mode (pre-key height sizing). */
 fun toolbarMaxDipDp(mode: KbMode, variant: SplitVariant,
-    widthDp: Float): Float = when (mode) {
+    widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float = when (mode) {
     KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT ->
-        arcAmplitude(mode) * KEY_H_DP
+        arcAmplitude(mode) * keyHeightDp
     KbMode.SPLIT -> widthDp * splitHalf(variant) *
         tan(Math.toRadians(variant.angleDeg.toDouble()))
             .toFloat()
     KbMode.NORMAL -> 0f
 }
 
-/** Chip rotation: tangent angle of the toolbar arc. */
+/** Chip rotation: tangent angle of the arc. */
 fun toolbarAngleDeg(mode: KbMode, variant: SplitVariant,
-    x: Float, widthDp: Float): Float = when (mode) {
+    x: Float, widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float = when (mode) {
     KbMode.CURVED, KbMode.ONE_LEFT, KbMode.ONE_RIGHT -> {
         // dip(x) = A(1-(2x-1)^2); slope dy/dx in dp/dp.
-        val amp = arcAmplitude(mode) * KEY_H_DP
+        val amp = arcAmplitude(mode) * keyHeightDp
         val slope = -4f * amp * (2f * x - 1f) / widthDp
         Math.toDegrees(atan(slope.toDouble())).toFloat()
     }
@@ -210,40 +221,43 @@ fun toolbarAngleDeg(mode: KbMode, variant: SplitVariant,
 }
 
 /**
- * Reserved toolbar band height for a mode: suggestion row +
- * control row + full arc dip + rotation headroom, so rotated
- * chips on the arc never touch the key rows below.
+ * Height (dp) from keyboard top to the first key-row base.
+ * Flat modes: 98dp (control row + suggestion row). Arc
+ * modes add only 75% of the arc dip: suggestion chips use
+ * the remaining bowl space above the centre keys instead
+ * of reserving the full arc as empty headroom.
+ */
+fun preKeyHeightDp(mode: KbMode, variant: SplitVariant,
+    widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float =
+    TOOLBAR_H_DP + toolbarMaxDipDp(mode, variant, widthDp,
+        keyHeightDp) * 0.75f
+
+/**
+ * Toolbar band above the arc headroom, kept for callers
+ * that sized the old reserved band. Chips may extend below
+ * this into the arc bowl; preKeyHeightDp is the true
+ * distance to the key-row base.
  */
 fun toolbarHeightDp(mode: KbMode, variant: SplitVariant,
-    widthDp: Float): Float {
-    val dip = toolbarMaxDipDp(mode, variant, widthDp)
-    // Rotation lifts chip corners by ~ (w/2)*sin(angle);
-    // suggestion chip is the widest, allow for it.
-    val sugW = (widthDp - 24f) / 3f
-    val maxAngle = when (mode) {
-        KbMode.SPLIT -> variant.angleDeg
-        KbMode.NORMAL -> 0f
-        else -> abs(toolbarAngleDeg(mode, variant, 0.08f,
-            widthDp))
-    }
-    val rotPad = sugW / 2f *
-        kotlin.math.sin(Math.toRadians(maxAngle.toDouble()))
-            .toFloat()
-    val rowGap = if (dip > 0f) 16f else 6f
-    return 4f + dip + SUGGESTION_CHIP_H_DP + rowGap +
-        CONTROL_CHIP_H_DP + 4f + rotPad * 2f
-}
+    widthDp: Float,
+    keyHeightDp: Float = KEY_H_DP): Float =
+    preKeyHeightDp(mode, variant, widthDp, keyHeightDp) -
+        arcHeadroomDp(mode, keyHeightDp)
 
 /** Back-compat: centre dip at unit width. */
 fun toolbarDipDp(mode: KbMode, x: Float): Float =
     toolbarArcDipDp(mode, SplitVariant.THUMB, x, 360f)
 
 /**
- * Two reserved rows, zero overlap with keys:
- * row 1 = three wide suggestion chips (best candidate in the
- * centre, highlighted, clear 6dp separators);
- * row 2 = mode / split-style / language / icon controls.
- * Mode and language chips can never cover suggestions.
+ * Compact controls at the edges, suggestions in the arc
+ * bowl. Row 1 (y 4..40): mode / split-style / language
+ * cluster at the left edge, icon cluster at the right
+ * edge, centre top empty. Row 2: three suggestion chips
+ * (best candidate centre, highlighted, 48dp tall, 6dp
+ * separators), inset from rising edge keys in arc modes,
+ * bottoms following the arc 6dp above the key tops.
+ * Empty suggestion chips are hidden (v1.1.4).
  */
 fun toolbarChips(
     widthDp: Float,
@@ -252,67 +266,79 @@ fun toolbarChips(
     langLabel: String,
     suggestions: List<String>,
     leftDp: Float = 0f,
+    keyHeightDp: Float = KEY_H_DP,
 ): List<ChipRect> {
     // widthDp = board span width; leftDp = span left edge.
     // One-hand toolbar/suggestions stay inside the compact
     // keyboard span, anchored to its side (v1.1.4 Realme).
     val pad = 6f
     val sep = 6f
-    val maxDip = toolbarMaxDipDp(mode, variant, widthDp)
+    val maxDip = toolbarMaxDipDp(mode, variant, widthDp,
+        keyHeightDp)
+    val preKey = preKeyHeightDp(mode, variant, widthDp,
+        keyHeightDp)
     val out = mutableListOf<ChipRect>()
-    // Row 1: suggestions. Display order puts the best
-    // candidate (index 0) in the centre chip.
+    // Suggestions in the arc bowl. Display order puts the
+    // best candidate (index 0) in the centre chip.
+    val inset = if (maxDip == 0f) pad
+        else maxOf(24f, widthDp * 0.09f)
     val order = listOf(1, 0, 2)
-    val sugW = (widthDp - pad * 2 - sep * 2) / 3f
+    val sugW = (widthDp - inset * 2 - sep * 2) / 3f
     for (slot in 0 until 3) {
         val idx = order[slot]
-        // Hide empty chip when fewer than 3 candidates.
         if (suggestions.getOrNull(idx).isNullOrEmpty()) continue
-        val left = leftDp + pad + slot * (sugW + sep)
+        val left = leftDp + inset + slot * (sugW + sep)
         val cx = (left - leftDp + sugW / 2f) / widthDp
-        // Chip centre sits on the arc; top is centre-based so
-        // rotation pivots on the arc point.
-        val top = 4f +
-            toolbarArcDipDp(mode, variant, cx, widthDp)
+        val dip = toolbarArcDipDp(mode, variant, cx, widthDp,
+            keyHeightDp)
+        val bottom = preKey - 6f - (maxDip - dip) * 0.75f
         out += ChipRect(
             ToolbarKind.SUGGESTION,
             suggestions.getOrNull(idx).orEmpty(),
-            left, top, left + sugW, top + SUGGESTION_CHIP_H_DP,
+            left, bottom - SUGGESTION_CHIP_H_DP,
+            left + sugW, bottom,
             index = idx,
-            highlighted = slot == 1 &&
-                suggestions.getOrNull(idx).orEmpty().isNotEmpty(),
+            highlighted = slot == 1,
             angleDeg = toolbarAngleDeg(mode, variant, cx,
-                widthDp),
+                widthDp, keyHeightDp),
         )
     }
-    // Row 2: controls, widths by weight.
+    // Controls: compact edge clusters, flat for readability.
     data class Seg(val kind: ToolbarKind, val label: String,
-        val weight: Float)
-    val segs = mutableListOf(
-        Seg(ToolbarKind.MODE, mode.label, 2.2f),
+        val width: Float)
+    val leftSegs = mutableListOf(
+        Seg(ToolbarKind.MODE, mode.label, 72f),
     )
     if (mode == KbMode.SPLIT) {
-        segs += Seg(ToolbarKind.VARIANT, variant.short + " ▸", 1.8f)
+        leftSegs += Seg(ToolbarKind.VARIANT,
+            variant.short + " ▸", 61f)
     }
-    segs += Seg(ToolbarKind.LANG, langLabel, 1.4f)
-    segs += Seg(ToolbarKind.CLIPBOARD, "📋", 1f)
-    segs += Seg(ToolbarKind.VOICE, "🎤", 1f)
-    segs += Seg(ToolbarKind.SETTINGS, "⚙", 1f)
-    segs += Seg(ToolbarKind.HIDE, "⌄", 1f)
-    val avail = widthDp - pad * 2 - sep * (segs.size - 1)
-    val unit = avail / segs.sumOf { it.weight.toDouble() }.toFloat()
+    leftSegs += Seg(ToolbarKind.LANG, langLabel, 54f)
+    val rightSegs = listOf(
+        Seg(ToolbarKind.CLIPBOARD, "📋", 38f),
+        Seg(ToolbarKind.VOICE, "🎤", 38f),
+        Seg(ToolbarKind.SETTINGS, "⚙", 38f),
+        Seg(ToolbarKind.HIDE, "⌄", 38f),
+    )
+    val segs = leftSegs + rightSegs
+    // Keep a centre gap; scale clusters down on narrow spans.
+    val avail = widthDp - pad * 2 - sep * (segs.size - 1) - 18f
+    val total = segs.sumOf { it.width.toDouble() }.toFloat()
+    val scale = minOf(1f, avail / total)
     var x = leftDp + pad
-    for (seg in segs) {
-        val w = unit * seg.weight
-        val cx = (x - leftDp + w / 2f) / widthDp
-        val rowGap = if (maxDip > 0f) 16f else 6f
-        val rowTop = 4f + maxDip + SUGGESTION_CHIP_H_DP + rowGap
-        val top = rowTop - maxDip +
-            toolbarArcDipDp(mode, variant, cx, widthDp)
-        out += ChipRect(seg.kind, seg.label, x, top, x + w,
-            top + CONTROL_CHIP_H_DP,
-            angleDeg = toolbarAngleDeg(mode, variant, cx,
-                widthDp))
+    for (seg in leftSegs) {
+        val w = seg.width * scale
+        out += ChipRect(seg.kind, seg.label, x, 4f, x + w,
+            4f + CONTROL_CHIP_H_DP)
+        x += w + sep
+    }
+    x = leftDp + widthDp - pad -
+        rightSegs.sumOf { (it.width * scale).toDouble() }
+            .toFloat() - sep * (rightSegs.size - 1)
+    for (seg in rightSegs) {
+        val w = seg.width * scale
+        out += ChipRect(seg.kind, seg.label, x, 4f, x + w,
+            4f + CONTROL_CHIP_H_DP)
         x += w + sep
     }
     return out

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.5 — 2026-12-08
+
+- Suggestion words now sit in the empty space above the
+  curved keys. Centre word lowest, best word highlighted.
+- Controls compact at the left and right edges.
+- Keyboard is shorter: curved mode saves about 50dp height.
+- Split and one-hand modes use their empty space too.
+- Suggestions stay 48dp tall and easy to pick.
+- Compact layout: 3 letter rows + 1 bottom row with space,
+  symbol shortcut, and emoji. No number row by default.
+  Numbers via long-press or the ?123 shortcut. Number row
+  toggle stays in settings, off by default.
+
 ## 1.1.4 — 2026-12-08
 
 - Split Numpad pad no longer overlaps g, v, or space keys.

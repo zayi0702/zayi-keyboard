@@ -25,10 +25,9 @@ import id.zayi.keyboard.data.splitHalf
 import id.zayi.keyboard.data.splitMapX
 import id.zayi.keyboard.data.KEY_H_DP
 import id.zayi.keyboard.data.ToolbarKind
-import id.zayi.keyboard.data.arcHeadroomDp
 import id.zayi.keyboard.data.splitBottomPadDp
 import id.zayi.keyboard.data.toolbarChips
-import id.zayi.keyboard.data.toolbarHeightDp
+import id.zayi.keyboard.data.preKeyHeightDp
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -78,7 +77,7 @@ class KeyboardView(context: Context) : View(context) {
     var splitVariant: SplitVariant = SplitVariant.THUMB
     var page: KbPage = KbPage.LETTERS
     var shift: Int = 0 // 0 off, 1 once, 2 caps
-    var numberRow: Boolean = true
+    var numberRow: Boolean = false
     var keyScale: Float = 1f
     var suggestions: List<String> = emptyList()
     var langLabel: String = "EN+ID"
@@ -163,14 +162,14 @@ class KeyboardView(context: Context) : View(context) {
         val w = MeasureSpec.getSize(widthSpec)
         val density = resources.displayMetrics.density
         val keyHdp = KEY_H_DP * keyScale
-        // Reserved toolbar band + arc headroom: top-row edge
-        // keys arc up into the headroom, never into the toolbar.
-        val head = arcHeadroomDp(mode, keyHdp)
+        // Suggestions sit in the arc bowl (v1.1.5): pre-key
+        // height is controls + suggestions minus the bowl
+        // space reused, about 50dp shorter in curved mode.
         val bottomPad = if (mode == KbMode.SPLIT)
             splitBottomPadDp(w / density, splitVariant) else 4f
         val (mSpanL, mSpanR) = boardSpan(mode)
-        val hDp = toolbarHeightDp(mode, splitVariant,
-            w / density * (mSpanR - mSpanL)) + head +
+        val hDp = preKeyHeightDp(mode, splitVariant,
+            w / density * (mSpanR - mSpanL), keyHdp) +
             keyHdp * rowCount() +
             bottomPad
         setMeasuredDimension(w, (hDp * density).toInt())
@@ -179,28 +178,28 @@ class KeyboardView(context: Context) : View(context) {
     private fun layoutKeys() {
         val density = resources.displayMetrics.density
         val (spanL0, spanR0) = boardSpan(mode)
-        val toolbarH = toolbarHeightDp(mode, splitVariant,
-            width / density * (spanR0 - spanL0)) * density
-        toolbarHeightPx = toolbarH
         val keyH = KEY_H_DP * density * keyScale
-        val headPx = arcHeadroomDp(mode, KEY_H_DP * keyScale) *
-            density
+        val toolbarH = preKeyHeightDp(mode, splitVariant,
+            width / density * (spanR0 - spanL0),
+            KEY_H_DP * keyScale) * density
+        // Preview/long-press popups may rise into the
+        // suggestion bowl, but not over the control row.
+        toolbarHeightPx = 44f * density
         val gap = 2.5f * density
         val (spanL, spanR) = boardSpan(mode)
         val boardL = width * spanL
         val boardW = width * (spanR - spanL)
         val out = mutableListOf<Key>()
 
-        // Toolbar: two reserved rows above the keys, chips
-        // following the gentle arc inside the band. Row 1 =
-        // three wide 48dp suggestion chips (best in centre,
-        // highlighted); row 2 = mode / split-style / language
-        // / icons. Geometry is pure + unit-tested (Logic.kt):
+        // Toolbar: compact controls at the edges, suggestion
+        // chips in the empty arc bowl above the centre keys
+        // (v1.1.5). Geometry is pure + unit-tested (Logic.kt):
         // chips never overlap each other or the key rows.
         val pad = 6f * density
         for (chip in toolbarChips(boardW / density, mode,
             splitVariant, langLabel, suggestions,
-            leftDp = boardL / density)) {
+            leftDp = boardL / density,
+            keyHeightDp = KEY_H_DP * keyScale)) {
             val action = when (chip.kind) {
                 ToolbarKind.SUGGESTION ->
                     KeyAction.Suggestion(chip.index)
@@ -239,7 +238,7 @@ class KeyboardView(context: Context) : View(context) {
         rows.forEachIndexed { rowIdx, row ->
             val totalWeight = row.sumOf { weightOf(it.first, it.second) }
             var unit = 0.0
-            val yBase = toolbarH + headPx + rowIdx * keyH
+            val yBase = toolbarH + rowIdx * keyH
             for ((label, action) in row) {
                 val wgt = weightOf(label, action)
                 val x0f = (unit / totalWeight).toFloat()
@@ -309,7 +308,7 @@ class KeyboardView(context: Context) : View(context) {
             val padRows = listOf("789", "456", "123", "0.,")
             padRows.forEachIndexed { r, row ->
                 row.forEachIndexed { c, ch ->
-                    val y = toolbarH + headPx + r * keyH
+                    val y = toolbarH + r * keyH
                     out += Key(ch.toString(),
                         KeyAction.Text(ch.toString()),
                         RectF(padL + c * colW + gap, y + gap,

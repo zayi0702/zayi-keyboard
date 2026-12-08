@@ -10,13 +10,14 @@ import id.zayi.keyboard.data.centreGap
 import id.zayi.keyboard.data.splitHalf
 import id.zayi.keyboard.data.splitMapX
 import id.zayi.keyboard.data.KEY_H_DP
+import id.zayi.keyboard.data.DEFAULT_NUMBER_ROW
 import id.zayi.keyboard.data.SUGGESTION_CHIP_H_DP
-import id.zayi.keyboard.data.toolbarHeightDp
+import id.zayi.keyboard.data.preKeyHeightDp
+import id.zayi.keyboard.data.ChipRect
 import id.zayi.keyboard.data.toolbarArcDipDp
 import id.zayi.keyboard.data.toolbarAngleDeg
 import id.zayi.keyboard.data.arcAmplitude
 import id.zayi.keyboard.data.ToolbarKind
-import id.zayi.keyboard.data.arcHeadroomDp
 import id.zayi.keyboard.data.toolbarChips
 import id.zayi.keyboard.data.toolbarDipDp
 import id.zayi.keyboard.data.MirrorManifest
@@ -130,40 +131,132 @@ class CoreLogicTest {
     }
 
     @Test fun toolbarNeverOverlapsKeysOrChips() {
-        // v1.1.2: curved edge keys used to rise into the
-        // toolbar and hide suggestions. For every mode and
-        // split variant: chips are disjoint, inside the
-        // reserved band, and the highest top-row key point
-        // stays below the toolbar.
+        // v1.1.5: suggestions sit in the empty arc bowl,
+        // controls compact at the edges. For every mode and
+        // split variant: chips disjoint, inside pre-key
+        // height, and exact rotated overlap vs top-row keys
+        // (number row + numpad pad) is zero.
         for (mode in KbMode.entries) {
             for (variant in SplitVariant.entries) {
-                val chips = toolbarChips(360f, mode, variant,
-                    "EN+ID", listOf("curved", "curve", "curves"))
-                val band = toolbarHeightDp(mode, variant, 360f)
+                val spanW = if (mode == KbMode.ONE_LEFT ||
+                    mode == KbMode.ONE_RIGHT) 360f * 0.78f
+                    else 360f
+                val leftDp = if (mode == KbMode.ONE_RIGHT)
+                    360f * 0.22f else 0f
+                val chips = toolbarChips(spanW, mode, variant,
+                    "EN+ID", listOf("curved", "curve", "curves"),
+                    leftDp = leftDp)
+                val preKey = preKeyHeightDp(mode, variant, spanW)
                 for (a in chips) {
-                    assertTrue(a.bounds().left >= -8f &&
-                        a.bounds().right <= 368f)
+                    assertTrue(a.bounds().left >= leftDp - 8f &&
+                        a.bounds().right <= leftDp + spanW + 8f)
                     assertTrue(a.bounds().top >= -2f &&
-                        a.bounds().bottom <= band)
+                        a.bounds().bottom <= preKey + 0.1f)
                     for (b in chips) {
                         if (a !== b) assertTrue(
                             "$mode $variant ${a.kind}/${b.kind}",
                             !a.overlaps(b))
                     }
                 }
-                val keyTop = band +
-                    arcHeadroomDp(mode, KEY_H_DP) +
-                    arcOffset(mode, 0f) * KEY_H_DP
-                assertTrue("$mode keyTop=$keyTop",
-                    keyTop >= band)
-                // Toolbar curves too: centre dip > edge dip
-                // in curved modes, flat elsewhere.
+                // Top-row keys exactly as KeyboardView lays
+                // them out: arc offset or split shear.
+                val gap = 2.5f
+                val keys = mutableListOf<ChipRect>()
+                for (i in 0 until 10) {
+                    val x0f = i / 10f; val x1f = (i + 1) / 10f
+                    val cx = (x0f + x1f) / 2f
+                    if (mode == KbMode.SPLIT) {
+                        val half = splitHalf(variant)
+                        val leftSide = cx < 0.5f
+                        val inner = if (leftSide)
+                            splitMapX(cx, true, half) / half
+                            else (1f - splitMapX(cx, false, half)) /
+                                half
+                        val shear = inner * spanW * half *
+                            kotlin.math.tan(Math.toRadians(
+                                variant.angleDeg.toDouble()))
+                                .toFloat()
+                        keys += ChipRect(ToolbarKind.MODE, "k",
+                            leftDp + spanW *
+                                splitMapX(x0f, leftSide, half) + gap,
+                            preKey + shear + gap,
+                            leftDp + spanW *
+                                splitMapX(x1f, leftSide, half) - gap,
+                            preKey + shear + KEY_H_DP - gap,
+                            angleDeg = if (leftSide)
+                                variant.angleDeg
+                                else -variant.angleDeg)
+                    } else {
+                        val arc = arcOffset(mode, cx) * KEY_H_DP
+                        keys += ChipRect(ToolbarKind.MODE, "k",
+                            leftDp + spanW * x0f + gap,
+                            preKey + arc + gap,
+                            leftDp + spanW * x1f - gap,
+                            preKey + arc + KEY_H_DP - gap)
+                    }
+                }
+                if (mode == KbMode.SPLIT &&
+                    variant == SplitVariant.NUMPAD) {
+                    val half = splitHalf(variant)
+                    val padL = spanW * half + 7f
+                    val padR = spanW * (1f - half) - 7f
+                    val colW = (padR - padL) / 3f
+                    for (c in 0 until 3) {
+                        keys += ChipRect(ToolbarKind.MODE, "p",
+                            padL + c * colW + gap, preKey + gap,
+                            padL + (c + 1) * colW - gap,
+                            preKey + KEY_H_DP - gap)
+                    }
+                }
+                for (chip in chips) for (key in keys) {
+                    assertTrue("$mode $variant ${chip.kind} key",
+                        !chip.overlaps(key))
+                }
                 if (mode == KbMode.CURVED) {
                     assertTrue(toolbarDipDp(mode, 0.5f) >
                         toolbarDipDp(mode, 0f))
                 }
             }
         }
+    }
+
+    @Test fun compactLayoutNoNumberRowDefault() {
+        // Zen spec: 3 letter rows + 1 bottom row, no
+        // separate number row by default.
+        assertTrue(!DEFAULT_NUMBER_ROW)
+    }
+
+    @Test fun suggestionsInArcBowlHeightSaved() {
+        // Curved pre-key height drops from 162dp (reserved
+        // band + headroom) to about 112dp: suggestions use
+        // the empty bowl instead of reserving it.
+        val curved = preKeyHeightDp(KbMode.CURVED,
+            SplitVariant.THUMB, 360f)
+        assertEquals(112.4f, curved, 0.1f)
+        assertTrue(curved < 162f - 40f)
+        assertEquals(98f, preKeyHeightDp(KbMode.NORMAL,
+            SplitVariant.THUMB, 360f), 0.1f)
+        // Centre suggestion dips into the bowl: its bottom
+        // is below the flat-mode suggestion bottom, 6dp
+        // above the centre key top (preKey).
+        val chips = toolbarChips(360f, KbMode.CURVED,
+            SplitVariant.THUMB, "EN+ID",
+            listOf("could", "come", "country"))
+        val sug = chips.filter {
+            it.kind == ToolbarKind.SUGGESTION }
+            .sortedBy { it.left }
+        assertEquals(curved - 6f, sug[1].bottom, 0.1f)
+        assertTrue(sug[1].bottom > 98f)
+        assertTrue(sug[1].top > sug[0].top)
+        // Controls compact at edges: mode at left edge,
+        // hide at right edge, centre top empty.
+        val mode = chips.first { it.kind == ToolbarKind.MODE }
+        val hide = chips.first { it.kind == ToolbarKind.HIDE }
+        assertTrue(mode.left <= 6.1f)
+        assertTrue(hide.right >= 353.9f)
+        assertTrue(chips.filter {
+            it.kind != ToolbarKind.SUGGESTION }.none {
+            it.left < 180f && it.right > 180f })
     }
 
     @Test fun toolbarCurvesLikeKeyboard() {
@@ -206,7 +299,7 @@ class CoreLogicTest {
         assertEquals(0f, sug[1].angleDeg, 0.5f)
         assertTrue(sug[2].angleDeg < -5f)
         // Centre suggestion sits ~19dp lower than edges.
-        assertTrue(sug[1].top - sug[0].top > 6f)
+        assertTrue(sug[1].top - sug[0].top > 3f)
     }
 
     @Test fun suggestionTapTargetsLargeCentreBest() {
@@ -221,9 +314,10 @@ class CoreLogicTest {
                 assertTrue(chip.height >= 47.9f)
                 assertEquals(SUGGESTION_CHIP_H_DP, chip.height,
                     0.001f)
-                // Wide chips: >100dp at 360dp width.
+                // Wide chips: >100dp flat, >70dp in arc
+                // bowl (inset from rising edge keys).
                 assertTrue("$mode w=${chip.width}",
-                    chip.width > 100f)
+                    chip.width > 70f)
             }
             // Clear separators between chips.
             val sorted = sug.sortedBy { it.left }
@@ -235,17 +329,16 @@ class CoreLogicTest {
             assertTrue(sorted[1].highlighted)
             assertTrue(!sorted[0].highlighted &&
                 !sorted[2].highlighted)
-            // Mode/language chips are in row 2, below every
-            // suggestion chip: they cannot cover suggestions.
-            // Arc rows: control centres below suggestion
-            // centres, and exact rotated overlap is zero
-            // (asserted in toolbarNeverOverlapsKeysOrChips).
+            // Mode/language chips are compact at the edges
+            // above suggestions: they cannot cover them.
+            // Exact rotated overlap is zero (asserted in
+            // toolbarNeverOverlapsKeysOrChips).
             val sugCy = sug.map { (it.top + it.bottom) / 2f }
                 .average()
             for (chip in chips.filter {
                 it.kind == ToolbarKind.MODE ||
                     it.kind == ToolbarKind.LANG }) {
-                assertTrue((chip.top + chip.bottom) / 2f > sugCy)
+                assertTrue((chip.top + chip.bottom) / 2f < sugCy)
             }
         }
     }
