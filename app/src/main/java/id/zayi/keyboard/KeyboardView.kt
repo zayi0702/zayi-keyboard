@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import id.zayi.keyboard.data.KbMode
 import id.zayi.keyboard.data.KbTheme
 import id.zayi.keyboard.data.KeyShape
@@ -100,6 +101,27 @@ class KeyboardView(context: Context) : View(context) {
     var fontScale: Float = 1f
 
     private var keys: List<Key> = emptyList()
+    /** System gesture/navigation bar inset (px). */
+    private var bottomInsetPx: Int = 0
+
+    override fun onApplyWindowInsets(insets: WindowInsets):
+        WindowInsets {
+        @Suppress("DEPRECATION")
+        val navBottom = if (android.os.Build.VERSION.SDK_INT >= 30)
+            insets.getInsets(
+                WindowInsets.Type.navigationBars()).bottom
+            else insets.systemWindowInsetBottom
+        if (navBottom != bottomInsetPx) {
+            bottomInsetPx = navBottom
+            requestLayout()
+        }
+        return super.onApplyWindowInsets(insets)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestApplyInsets()
+    }
     private var toolbarHeightPx: Float = 0f
     private var toolbarKeyCount: Int = 0
     private var pressed: Key? = null
@@ -222,7 +244,11 @@ class KeyboardView(context: Context) : View(context) {
             w / density * (mSpanR - mSpanL), keyHdp) +
             keyHdp * rowCount() +
             bottomPad
-        setMeasuredDimension(w, (hDp * density).toInt())
+        // Reserve gesture-bar space below the bottom row so
+        // space/enter never sit under the system bar
+        // (Zen screenshot 2026-12-08 13:41 WIB).
+        setMeasuredDimension(w,
+            (hDp * density).toInt() + bottomInsetPx)
     }
 
     private fun layoutKeys() {
@@ -290,10 +316,20 @@ class KeyboardView(context: Context) : View(context) {
             val totalWeight = row.sumOf { weightOf(it.first, it.second) }
             var unit = 0.0
             val yBase = toolbarH + rowIdx * keyH
+            // Bottom row: reserve both bottom corners for
+            // the system hide chevron (left) and keyboard
+            // switch icon (right) so ABC/enter never sit
+            // under them (Zen screenshot 13:41 WIB).
+            val cornerF = if (rowIdx == rows.lastIndex &&
+                page != KbPage.CLIPBOARD)
+                (40f * density / boardW).coerceAtMost(0.12f)
+                else 0f
             for ((label, action) in row) {
                 val wgt = weightOf(label, action)
-                val x0f = (unit / totalWeight).toFloat()
-                val x1f = ((unit + wgt) / totalWeight).toFloat()
+                val raw0 = (unit / totalWeight).toFloat()
+                val raw1 = ((unit + wgt) / totalWeight).toFloat()
+                val x0f = cornerF + raw0 * (1f - 2f * cornerF)
+                val x1f = cornerF + raw1 * (1f - 2f * cornerF)
                 unit += wgt
                 // True split: two independent halves anchored
                 // to the left/right edges, clear empty centre

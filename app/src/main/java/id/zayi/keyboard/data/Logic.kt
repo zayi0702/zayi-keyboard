@@ -257,6 +257,7 @@ fun toolbarAngleDeg(mode: KbMode, variant: SplitVariant,
         val amp = arcDipDp(mode, widthDp, keyHeightDp)
         val slope = -4f * amp * (2f * x - 1f) / widthDp
         Math.toDegrees(atan(slope.toDouble())).toFloat()
+            .coerceIn(-12f, 12f)
     }
     KbMode.SPLIT -> when {
         x < 0.49f -> variant.angleDeg
@@ -337,7 +338,7 @@ fun toolbarChips(
         val cx = (left - leftDp + sugW / 2f) / widthDp
         val dip = toolbarArcDipDp(mode, variant, cx, widthDp,
             keyHeightDp)
-        val bottom = preKey - 6f - (maxDip - dip) * 0.75f
+        val bottom = preKey - 6f - (maxDip - dip)
         out += ChipRect(
             ToolbarKind.SUGGESTION,
             suggestions.getOrNull(idx).orEmpty(),
@@ -371,11 +372,25 @@ fun toolbarChips(
     val avail = widthDp - pad * 2 - sep * (segs.size - 1) - 18f
     val total = segs.sumOf { it.width.toDouble() }.toFloat()
     val scale = minOf(1f, avail / total)
+    // Toolbar controls curve with the keyboard (v1.1.3
+    // behaviour restored, Zen 2026-12-08 13:44: flat edge
+    // controls read as "toolbar not curved"). Each control
+    // chip dips toward the centre bowl and rotates to the
+    // arc tangent, same arc as suggestions and keys.
+    fun controlChip(seg: Seg, left: Float, w: Float): ChipRect {
+        val cx = (left - leftDp + w / 2f) / widthDp
+        val dip = toolbarArcDipDp(mode, variant, cx, widthDp,
+            keyHeightDp)
+        val top = 4f + dip * 0.35f
+        return ChipRect(seg.kind, seg.label, left, top,
+            left + w, top + CONTROL_CHIP_H_DP,
+            angleDeg = toolbarAngleDeg(mode, variant, cx,
+                widthDp, keyHeightDp))
+    }
     var x = leftDp + pad
     for (seg in leftSegs) {
         val w = seg.width * scale
-        out += ChipRect(seg.kind, seg.label, x, 4f, x + w,
-            4f + CONTROL_CHIP_H_DP)
+        out += controlChip(seg, x, w)
         x += w + sep
     }
     x = leftDp + widthDp - pad -
@@ -383,8 +398,7 @@ fun toolbarChips(
             .toFloat() - sep * (rightSegs.size - 1)
     for (seg in rightSegs) {
         val w = seg.width * scale
-        out += ChipRect(seg.kind, seg.label, x, 4f, x + w,
-            4f + CONTROL_CHIP_H_DP)
+        out += controlChip(seg, x, w)
         x += w + sep
     }
     return out
